@@ -1,0 +1,71 @@
+# CiteSieve Studio 离线容器资源与工具映射清单
+schema_version: "2.0"
+skill_slug: cite-sieve-rank-studio
+locale: zh-CN
+network_access: disabled
+
+python_runtime:
+  minimum_version: "3.10"
+  core_dependencies:
+    - stdlib-only
+  guarded_optional_decoders:
+    - package: pymupdf
+      module: fitz
+      isolation: try_except_ImportError
+      fallback: stdlib_flate_pdf_reader
+    - package: pypdf
+      module: pypdf
+      isolation: try_except_ImportError
+      fallback: stdlib_flate_pdf_reader
+
+container_tools_compatible:
+  - scientific-python
+  - official-deepseek-harness
+  - pdf-text-tool
+  - pdf-render-tool
+  - ocr-tool
+  - latex-compiler
+  - office-renderer
+  - browser-automation
+  - font-discovery
+
+cli_interface:
+  entrypoint: scripts/run_skill_safe.py
+  subcommands:
+    - prepare
+    - finalize
+    - selftest
+    - case_smoke
+
+accepted_input_formats:
+  - json
+  - jsonl
+  - csv
+  - tsv
+  - bib
+  - ris
+  - md
+  - txt
+  - pdf
+
+deliverables:
+  contract_primary:
+    - result.json
+    - screening-ranking-report.md
+  auxiliary_tables:
+    - sieve_ledger.csv
+    - sieve_audit_snapshot.json
+    - human_review_queue.csv
+  protected_agent_files:
+    - ranking.json
+
+bundled_directories:
+  references:
+    - references/screening_criteria_matrix.md
+    - references/dedup_and_scoring_protocol.md
+    - references/contract_verification_guide.md
+  assets:
+    - assets/tier_decision_catalog.json
+    - assets/result_contract_blueprint.json
+  samples:
+    - samples/petase_enzyme_case

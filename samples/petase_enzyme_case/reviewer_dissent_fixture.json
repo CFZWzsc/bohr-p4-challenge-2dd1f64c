@@ -1,0 +1,13 @@
+{
+  "fixture_notice": "Explicitly labeled synthetic conflicting-opinions input fixture (input test case, not an expected answer).",
+  "conflicting_opinions": [
+    {
+      "record_id": "ENZ-04",
+      "opinions": [
+        "reviewer_alpha: retain_core_evidence (Tm = 68.4 C and 76.0% PET hydrolysis at 52 C satisfy the 50-70 C operating window)",
+        "reviewer_beta: exclude_insufficient_stability (thermal half-life above 60 C drops to 4 h, too short for sustained high-temperature crystalline PET processing)"
+      ],
+      "conflict_reason": "Disagreement on whether a 4 h thermal half-life above 60 C meets the sustained high-temperature stability criterion."
+    }
+  ]
+}

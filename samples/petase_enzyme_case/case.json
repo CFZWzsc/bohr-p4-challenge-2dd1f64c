@@ -1,0 +1,54 @@
+{
+  "case_id": "synth-demo-petase-thermostability-sieve",
+  "research_question": "哪些理性设计或定向进化突变体能够在 50-70 C 高温工况下同步提升 PET 水解酶（PETase / LCC 类）的热稳定性（Tm）与结晶态聚对苯二甲酸乙二醇酯（PET）解聚速率？",
+  "timeframe": "2021-2025",
+  "top_k": 5,
+  "keywords": [
+    "PETase",
+    "LCC",
+    "thermostability",
+    "Tm",
+    "depolymerization",
+    "crystalline PET",
+    "hydrolase",
+    "directed evolution",
+    "mutant",
+    "聚对苯二甲酸乙二醇酯",
+    "水解酶",
+    "热稳定性",
+    "定向进化",
+    "解聚",
+    "突变体"
+  ],
+  "inclusion_criteria": [
+    "研究对象为针对结晶态或半结晶态 PET 降解的 PETase 或 LCC 工程水解酶突变体",
+    "提供 50-70 C 高温条件下的原创实验数据（Tm、解聚率、动力学参数）或实质专利权利要求披露",
+    "发表年份或有效优先权/公开年份处于 2021-2025 年时间窗内"
+  ],
+  "exclusion_criteria": [
+    "非 PET 底物降解酶体系（如纤维素酶 cellulase、几丁质酶 chitinase、尼龙水解酶）",
+    "2021 年以前的中温野生型早期研究",
+    "纯社论、行业新闻或无实验数据的政策观点文章"
+  ],
+  "output_contract": {
+    "case_id": "string",
+    "status": {
+      "type": "string",
+      "enum": ["answered", "partial", "insufficient_evidence", "missing_input"]
+    },
+    "screening_rubric_and_tiebreak": "object",
+    "conservation_audit": "object",
+    "ranked_candidates": "array",
+    "dedup_and_family_clusters": "array",
+    "patent_and_datewindow_audit": "object",
+    "human_review_queue": "array",
+    "evidence_anchors": "array",
+    "processing_errors": "array",
+    "sources": "array",
+    "uncertainties_and_limits": "array",
+    "report_file": {
+      "type": "path",
+      "value": "screening-ranking-report.md"
+    }
+  }
+}

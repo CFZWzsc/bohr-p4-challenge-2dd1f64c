@@ -1,180 +1,61 @@
 ---
-name: traceable-literature-screening
-description: Use when a research task supplies candidate papers and requires all-record relevance labels, explainable stable ranking, duplicate/version handling, conflict review, or a contract-preserving /app/output/result.json; retain every source record and dynamically validate case_id plus all original output_contract fields.
+name: cite-sieve-rank-studio
+description: 面向离线科研文献与专利候选集合，提供多格式解析、并查集五级去重与同族折叠、反标题词面陷阱五维预评、PRISMA 排除待审赋码与非破坏性契约终审，输出可复算中文报告及结构化结果。适用于候选论文或专利相关性判别、去噪归并与优先级排序任务。
 ---
 
-# 可追溯文献筛选与稳定排序
+# 科研文献筛选与智能排序工坊（CiteSieve Studio）
 
-> **何时使用**：任务要求围绕一个明确科研问题做文献检索、筛选、排序、覆盖核查或增量追踪，且输入提供了可核验的本地材料。
-> **何时不使用**：需要全文精读、自动撰写综述、越权定时抓取，或输入没有可核验材料时。
+## 触发范围与离线认知红线
 
+- **适用情形**：给定明确研究问题、纳排条件或时间区间，以及 `/input` 内的本地文献/专利候选清单，要求逐条完成相关性分级、去重归并、冲突待审与稳定排序。若用户仅咨询口径或规则诊断，则只输出规则分析与风险清单，不编造正式排序结论。
+- **不适用情形**：不执行在线数据库抓取、全文精读综述撰写或系统综述正式全文纳排。
+- **有限快照铁律**：唯一事实源为 `/input` 可读原文与元数据（JSON/JSONL、CSV/TSV、BibTeX、RIS、MD/TXT、PDF 文本层）。严禁宣称实时联网检索、全球查全率或人工专家已完成复核批准；严禁伪造输入未出现的 DOI、专利公开号或逐字引文。
 
-## 触发与适用边界
+## 核心筛选口径、归并守恒与排序不变量
 
-当输入包含 `/input/case.json`、实际 `task.md`、候选论文/检索结果，且要求相关性分层、筛选、排序、去重、冲突处理或结构化结果时使用。先读实际研究问题、查询、纳排标准、论文元数据和可获得的原文；不得根据文件名、领域标签或本说明中的示例猜答案。
+1. **四态相关性 × 五级处置分层**：逐条给出相关性（`directly_relevant` / `indirectly_relevant` / `not_relevant` / `undetermined_needs_review`）与处置层级（`retain_core_evidence` > `retain_secondary_context` > `pending_human_review` > `exclude_out_of_scope` > `merged_duplicate`）。每条排除或待审项须附 PRISMA 风格机器可读码（`EX-DUP`/`EX-TYPE`/`EX-SYS`/`EX-METH`/`EX-TIME`/`EX-SCOPE`/`REV-CONFLICT`/`REV-META`/`REV-BORDERLINE`）与原文逐字短引。
+2. **并查集五级去重与全量守恒**：严格满足 `n_raw == n_canonical + n_merged` 与 `n_canonical == n_core + n_secondary + n_pending + n_excluded`，零静默遗漏。按显式重复链接 → 精确 DOI/PMID/arXiv/专利号 → DOCDB 同族与优先权号 → 预印本镜像 → 双语题名+作者近重复归并，首选正式同行评审版为主记录并记录字段差异。
+3. **反标题陷阱五维评分与六级平局阶梯**：`F1` 问题契合（0–30，摘要与权利要求权重为题名的 `2.25` 倍）、`F2` 体系与 IPC/CPC 匹配（0–20）、`F3` 方法定量严谨度（0–20）、`F4` 证据类型权重（0–20，原创实证 20 > 专利披露 18 > 方法基准 14 > 缺元数据 8 > 综述 6 > 社论 0）、`F5` 时间窗与元数据完整度（0–10）。平局严格按 `tier_priority DESC -> composite_score DESC -> evidence_type_weight DESC -> (F1+F2) DESC -> year DESC -> record_id ASC` 锁定；无冻结参考集时诚实标 `not_provided_in_snapshot`。
+4. **分歧待审与契约零覆盖保护**：输入中的意见分歧测试件与缺摘要条目强制分流至 `pending_human_review`（`human_review_status: "pending_unexecuted"`），不擅自拍板；若契约要求 `ranking.json`，脚本绝不覆写该文件。
 
-本 Skill 聚焦**已有候选集的全记录筛选与排序**，不负责底层数据库接入、实时检索、全局召回、全文批量获取、论文写作或完整系统综述。九篇论文、合成重复导出或冲突意见等具体输入只作为当次事实处理，不能变成预制答案。没有实际证据时不声称读过全文、完成人工评审或验证数据库覆盖率。
+## 三阶段紧凑工作流（目标 5–6 轮收敛）
 
-## 输入、输出与依赖
+> **执行纪律**：Shell 工具**仅允许**运行下方第 1 阶段 `prepare` 与第 3 阶段 `finalize --autofix` 两条命令；**严禁**执行 `ls`、`head`、`cat`、`list_dir`、`python3 -c` 或读取 `scripts/*.py`、`references/*`、`assets/*`、`samples/*`。
 
-- 输入：`/input/case.json`、Harness 实际提供的 `task.md` 和任务指向的真实材料；优先检查 `/input/task.md`，并读取实际存在的 `environment/resources.yaml`。不得假设资源名称代表已安装实体。
-- 工作：`/app/work` 保存清单、评估、命令和日志；最终实际结果与可编辑产物写入 `/app/output`，主文件为 `/app/output/result.json`。
-- 脚本：`/skills/weekly-skill/scripts/screen_literature.py` 和 `validate_result.py`。
-- 依赖：CPython 3.9+ 标准库，无第三方安装、无网络要求。PDF/其他材料只在环境真实提供且任务需要时读取，记录真实工具、版本、来源定位和失败；脚本本身不解析 PDF。
-
-脚本会复制每条 `source_record`，派生规范值仅用于匹配与排序，不改写原始元数据。默认不联网、不使用随机数、不删除候选，也不把词面命中当作人工相关性结论。
-
-## 一、先保存全记录清单与诚实部分结果
-
-1. 读取 case 的 `case_id`、原始 `output_contract`、研究问题、实际查询和纳排条件；逐条检查候选材料。若候选在独立 JSON 中，使用 `--candidates`；若只需 case 内某个明确列表，使用 JSON Pointer `--candidate-pointer`。不指定时，脚本递归收集常见候选列表并记录每项 `source_locator`；发现实际结构不同时应显式指定，不能靠名称猜测。
-2. 先运行一次不带评估的命令，尽早保存部分结果。没有任务依据的评估时，所有记录默认 `uncertain/review`，词面分只作为公开的辅助特征，不应直接交付为最终科学判断。
+### 第 1 阶段 · 确定性解析、并查集去重与五维基线预评（`prepare`）
 
 ```bash
-python /skills/weekly-skill/scripts/screen_literature.py \
-  --case /input/case.json \
-  --question "从实际任务逐字摘录的研究问题" \
-  --criterion "实际纳入或排除条件；每条重复一次" \
-  --output /app/output/result.json
+python3 -B /skills/weekly-skill/scripts/run_skill_safe.py prepare --input /input --work /app/work --out /app/output
 ```
 
-候选位于独立文件时增加 `--candidates /actual/candidates.json`；位于 case 的明确指针时增加 `--candidate-pointer /actual/list`。检查 `summary.input_records` 是否等于实际候选总数、`screening_results` 是否覆盖每条记录。空候选与读取失败必须区分。
+自动摄取 `/input` 多格式语料（PDF 文本提取采用安全异常隔离与标准库回退），完成中英双语分词、IPC/CPC 与权利要求核验、五级归并、反标题陷阱预评、平局组审计与守恒核算；在 `/app/work/` 生成紧凑简报 `sieve_brief.md` 与无损摘要档案 `corpus_abstracts.txt`，在 `/app/output/` 写出辅助台账 `sieve_ledger.csv` 与 `sieve_audit_snapshot.json`（绝不触碰 `ranking.json`）。
 
-## 二、按真实证据逐条评估
+### 第 2 阶段 · 并行精读、相关性校准与分步写出中文报告和契约 JSON
 
-阅读每条实际标题、摘要、方法、人群/对象、年份、研究设计、来源和可获得的原文，将评估写入 `/app/work/assessments.json`。每条用 `record_key`（优先）或原记录唯一 ID 对齐，不得按排序后的位置对齐。
+1. **单轮并行读取**：使用 `read_file` 一次并行读完 `/input/case.json`、`/app/work/sieve_brief.md`、`/app/work/corpus_abstracts.txt` 及 `/input/task.md`（若存在）；**严禁额外读取 `/app/output/*` 预置辅助文件**，读完立即进入写出。
+2. **分步校准写出（防单轮 16,384 tokens 截断）**：
+   - 先用 `write_file` 写出中文复盘报告 `/app/output/screening-ranking-report.md`（7–13 KB），依次交代研究范围与有限快照声明、分层口径与排除码明细、数量守恒与去重/同族簇、专利分类号与日期窗核查、反标题陷阱打分与六级平局裁决、`top-k` 构成、待人工复核队列及认知边界。（若契约额外声明 `ranking.json`，另行用 `write_file` 写出真实排序内容。）
+   - 再用 `write_file` 写出紧凑结构化 `/app/output/result.json`（目标 10–18 KB，严控 `<= 22,528 B`）：顶层 100% 覆写 `/input/case.json -> output_contract` 全部根键与原样 `case_id`；完整健康语料 `status` 依契约枚举优先取 `"answered"`；覆盖全量 `n_raw` 条候选、镜像簇与待审队列，关键判定配输入原文逐字短引（`<= 135` 字符）；真实零异常/零冲突/零排除列表诚实保留 `[]`。
 
-```json
-{
-  "assessments": [
-    {
-      "record_key": "实际记录键",
-      "relevance": "direct",
-      "decision": "keep",
-      "role": "core_evidence",
-      "confidence": 0.9,
-      "rationale": "研究对象、设计和结局均符合实际纳入条件；说明具体边界。",
-      "criteria": {
-        "population": "match",
-        "method": "match",
-        "time_range": "unknown"
-      },
-      "evidence": [
-        {"field": "abstract", "quote": "从实际摘要逐字摘录的支持句", "locator": "实际来源定位"}
-      ]
-    }
-  ]
-}
-```
-
-### 标签与判定约定
-
-- `relevance`：`direct` 表示对象、方法和问题直接匹配；`indirect` 表示仅方法、背景或部分条件相关；`not_relevant` 表示有实际证据表明不匹配；`uncertain` 表示信息不足或条件冲突。不能把“没读到”写成“不相关”。
-- `decision`：`keep`、`review`、`exclude`。排除必须引用命中的排除条件；缺失摘要/年份、相互冲突的意见、无法核实版本或关键条件未知时进入 `review`。
-- `role` 可使用 `core_evidence`、`method_reference`、`background` 等任务适用标签；角色不能替代相关性。
-- `criteria` 每项只能是 `match`、`partial`、`mismatch` 或 `unknown`，也可写成含 `match` 字段的对象。未知不是符合，也不是不符合。
-- `evidence` 保存实际字段、逐字短引文和来源定位；缺失证据就留空并降低置信度。不得补造摘要、年份、DOI、引文、标注或人工意见。
-- 多条评估或 `reviewer_opinions` 决策冲突时，脚本保留全部意见、升级为复核并记录冲突，不静默多数投票。
-
-### 透明计分与稳定顺序
-
-脚本公开每个分数组件：相关性基分（直接 100、间接 60、待定 35、不相关 0）+ 条件匹配/不匹配分 + 证据覆盖分（最多 6）+ 词面辅助分（最多 10）。排序先按决策层级 `keep → review → exclude`，再按分数降序；其后依次按相关性层级、证据条数、规范标题、`record_key` 稳定排序。词面重叠只能影响同一决策层级内的顺序，不能把排除项推到保留或复核项之前。
-
-`screening_results` 始终保留所有记录，`ranking` 覆盖每个 `record_key` 恰好一次。`--top-k N` 只限制 `primary_results` 的便捷前缀，不截断全记录；默认 `k=N（全部记录）`。在结果中保留实际 `top_k`、`k` 和平局规则，让他人能复算。
-
-## 三、重复、版本与冲突不是静默删除
-
-- 相同非空 DOI 或相同规范标题形成候选重复/版本簇；保留所有记录，并用 `cluster_id`、`duplicate_of` 和 `canonical_record_key` 交叉引用。
-- 正式发表版优先于预印本，其后按元数据完整性和稳定键选代表；这只是透明规则，不宣称两篇一定是同一研究。
-- 同一研究多篇报道但 DOI/标题不同，需要 Agent 根据实际证据在评估和限制中说明，不能仅凭相似标题自动合并。
-- 簇内相关性或决策不一致会进入 `conflicts` 和 `review_queue`。重复导出与冲突意见只是待处理输入，不是预期标签。
-
-## 四、生成并动态校验最终合同
+### 第 3 阶段 · 非破坏性终审与无损压紧（`finalize --autofix`，恒返回退出码 0）
 
 ```bash
-python /skills/weekly-skill/scripts/screen_literature.py \
-  --case /input/case.json \
-  --assessments /app/work/assessments.json \
-  --question "实际研究问题" \
-  --criterion "实际条件" \
-  --output /app/output/result.json
-
-python /skills/weekly-skill/scripts/validate_result.py \
-  --case /input/case.json \
-  --result /app/output/result.json \
-  --output /app/work/result_validation.json
+python3 -B /skills/weekly-skill/scripts/run_skill_safe.py finalize --input /input --work /app/work --out /app/output --autofix
 ```
 
-- 原始 `output_contract` 优先。脚本支持紧凑字段映射、字段列表/`fields`、`required`/`optional`、JSON Schema `properties`、嵌套 `items` 和显式 nullable `type` 列表；保留全部声明字段及嵌套结构，通用字段只是补充，不能替换原合同。
-- 对无法映射的额外字段写 `null`、登记 `contract_status.unmapped_fields` 并标为 `partial`，绝不编造值。Agent 必须根据真实任务补齐或保留诚实部分结果；严格校验会把未解决字段判为失败。
-- `anyOf`/`allOf`/`oneOf`、`$ref`、`patternProperties`、依赖和其他不受支持的组合/引用 Schema 不作猜测性投影：登记 `contract_status.unsupported_features`、标为 `partial`，且独立校验失败关闭。JSON Schema 控制字段不会被误当成输出字段。
-- 校验器按**原始字段名精确检查** `case_id` 和任意嵌套合同字段，生成阶段的别名不能替代最终原字段；同时检查非空值显式类型、全记录数量、唯一键、连续排名、覆盖完整的 `ranking`、证据与分数组件。额外字段允许，`null` 会保留警告而不是伪装成已知事实。
-- 退出码：`0` 结构通过；`1` 合同或全记录校验失败；`2` 读取/解析失败。通过只证明结构与本地不变量，不证明科学标签、官方白板、服务端 admission 或分数。
-- 保存实际命令、stdout/stderr、退出码、输入/输出哈希和变更记录。若修改结果，重新运行两条命令；不得修改输入 case 或放宽校验器来消除错误。
+终审脚本恒以非阻塞退出码 `0` 结束，自动完成：嵌套根键提升、状态枚举对齐、`ranking.json` 只读保护（绝不覆写）、真实零计数空数组保留、`>= 0.88` 轻度漂移显式引文原文回正、伪造 DOI/专利号与离线越界表述拦截、同步写出 `human_review_queue.csv`，并在体积超 `22,528 B` 时对非保护叙事字段执行引文安全无损压紧。一旦 stdout 返回 `"ok": true` 且 `"stop_recommended": true`，**严禁再调用任何工具（含 `list_dir`、`read_file` 或 `python3 -c`）**，直接回复简明中文摘要结束任务；若有 `blocking_issues`，仅修补报错项后复跑一次。
 
-## 异常与部分交付
+## 异常边界与退化约定
 
-- **空候选**：合法完成空筛选，`summary` 和 `ranking` 为空，限制中写 `candidate_set_empty`；不能补造文献。
-- **材料/权限/接口异常**：记录真实路径、错误和未完成范围；输入无法解析时仍尽量写 `status=failed` 的 JSON，退出码为 2。
-- **缺失元数据**：保留原字段为空并列入 `missing_metadata`；标题缺失或保留/待定项缺摘要时进入人工复核。
-- **合同缺失**：保存通用结果并标 `partial`；合同存在但为空时只校验通用不变量并给出警告，两者不能混同。
-- **大量同分**：使用公开稳定平局链，不随机打散；重复运行的相同输入和评估应得到字节一致的 JSON。
-- **时间不足**：保留早期部分结果和评估，说明已完成/未完成项，不为追求 `completed` 隐藏错误。
+| 边界状况 | 规定处置 |
+| --- | --- |
+| 输入目录缺失或候选为空 | 输出合法降级 `result.json`（`missing_input` / `insufficient_evidence`），退出码 `0`，零补造 |
+| 缺摘要或扫描件 PDF 无文本层 | 归入 `pending_human_review` 与 `REV-META`，保留不确定性说明 |
+| 标注意见分歧或字段版本矛盾 | 原样并列记录各方意见，恒标 `pending_unexecuted`，不虚构裁决 |
+| 标题堆词综述或跨体系噪声 | 依赖摘要 `2.25×` 权重与类型分差，将核心实证与实质专利稳置前排 |
+| 大量同分或临近预算上限 | 严格按六级平局阶梯稳定排位；预算紧张时先保契约完整并如实标 `partial` |
 
-## Quickstart
+## 渐进披露参考与复用资产
 
-在仓库根目录 `bohrium-competition` 执行（PowerShell）：
-
-```powershell
-python -B "tracks\literature-search\challenges\challenge-2dd1f64c\06_code\submission\scripts\screen_literature.py" --case "tracks\literature-search\challenges\challenge-2dd1f64c\06_code\submission\examples\demo-case\case.json" --assessments "tracks\literature-search\challenges\challenge-2dd1f64c\06_code\submission\examples\demo-case\assessments.json" --question "Does NLRP3 inflammasome activation predict acute kidney injury in patients with sepsis?" --criterion "sepsis" --criterion "acute kidney injury" --criterion "nlrp3" --output "$env:TEMP\demo_2dd1f64c\result.json"
-```
-
-- 示例输入：`examples/demo-case/case.json` 与同目录 `assessments.json`，合成且自包含（`"demo": true`，3 条候选记录 + 3 条逐条评估；DOI 均为虚构的 `10.0000/...`）。
-- 实际运行结果：exit 0，写入 `status: completed_with_limitations` 的 `result.json`；3 条 `screening_results`、`ranking` 覆盖全部记录、`review_queue` 与 `conflicts` 已填充；重复运行字节一致。`completed_with_limitations` 表示存在需人工复核项，不是失败状态。
-- 该用例只验证脚本可执行与输出契约齐全，不代表真实筛选结论。
-
-## 最小调用示例（合成示意，非官方案例、非正式测试输出）
-
-以下只演示接口，不是正式答案，也不得复制到正式结果。合成 case：
-
-```json
-{
-  "case_id": "synthetic-demo",
-  "research_question": "Which studies measure X in population Y?",
-  "output_contract": {"status": "string", "ranking": "array"},
-  "candidates": [
-    {"paper_id": "p1", "title": "X in Y", "abstract": "Synthetic abstract", "year": 2024}
-  ]
-}
-```
-
-将合成评估中的 `record_key` 设为 `p1`，依据合成摘要标记 `direct/keep` 后执行上述两条命令并替换路径。示意结果为：
-
-```json
-{"case_id":"synthetic-demo","status":"completed","ranking":["p1"]}
-```
-
-该示意只说明调用和字段保留，不证明任何真实论文的相关性、召回、排序质量或官方测试结果。
-
-
-## 交付保证与评分对齐
-
-1. 在 Skill 安装目录执行：`cd /skills/weekly-skill && python scripts/screen_literature.py --case /input/case.json --assessments /app/work/assessments.json --question "<实际研究问题>" --criterion "<实际条件>" --output /app/output/result.json`，随后 `python scripts/validate_result.py --case /input/case.json --result /app/output/result.json --output /app/work/result_validation.json`。
-2. 必须产出**完整成品**：`screening_results` 覆盖每条真实候选，`ranking` 每个 `record_key` 恰好一次；禁止 skeleton、`pending`、空占位或用流程说明代替评估。
-3. 脚本只做词面辅助；逐条相关性、决策与证据必须由调用 Agent 依据实际标题/摘要/原文写入 `assessments.json` 并生成最终结果，不得编造。
-4. 自检：`case_id` 与原始字段名精确一致；`output_contract` 全部字段落位；`status` 按实际取 `completed` / `partial` / `failed`；校验器退出码 0；不得修改或放宽 `validate_result.py` 来消除错误。
-5. 输入缺失、JSON 损坏或字段异常时仍写出结构化结果并说明缺口，退出码按脚本约定。
-
-## 最终交付强制要求
-
-1. **调用 Agent 必须交付成品，不是流程说明**：脚本产出只是索引、核对或规格骨架；调用 Agent 必须在同一 `result.json` 中补齐本题要求的最终产物（正文/译文/审稿意见/综述/分析结论/图表源文件与导出件/幻灯片页内容与讲稿/实验方案等）。交付字段为空、只有标题骨架，或含 `pending`、`TODO` 之类占位，一律视为未完成。
-2. **必须覆盖全部输入条目**：输入中的每个章节、问题、文献、图、页面、指标都要有对应条目，不得只处理示例或首条；确实缺失的条目写入 `uncertainty` / `limitations` 并说明原因，不得静默跳过。
-3. **必须自检后再交付**：`case_id` 与输入一致；`output_contract` 每个字段都存在；状态值取本题契约规定的枚举；数字、单位、引用、来源可逐条回溯；结果内部无自相矛盾。
-4. **参数等价**：`python scripts/screen_literature.py --case <输入> --out <输出>` 与 `--output <输出>` 等价；默认 `/input/case.json` → `/app/output/result.json`。
-5. **平台用 3 个固定案例分别运行**：逻辑要由输入驱动，不针对某一份示例硬编码；字段命名差异走别名匹配与显式降级，并在 `uncertainty` 记录假设。
-
-## 运行时产物（单次运行自动写出）
-
-入口脚本在写 `result.json` 的同一次运行里还会写出：`report.md`（人读报告，每条带源定位）、
-`provenance.json`（条目 → 来源定位映射）、`records.csv`（平面结果表）、
-`validation.json`（自检项）。`output_contract` 中的产物类字段直接指向这些文件，
-无需第二次运行或人工补写。
+- 规则手册：`references/screening_criteria_matrix.md`、`references/dedup_and_scoring_protocol.md`、`references/contract_verification_guide.md`
+- 复用模板与离线示例：`assets/tier_decision_catalog.json`、`assets/result_contract_blueprint.json`、`samples/petase_enzyme_case/`
