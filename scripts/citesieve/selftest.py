@@ -182,7 +182,7 @@ def run_selftest_suite() -> dict[str, Any]:
             "evidence_anchors": [
                 {
                     "record_id": "ENZ-01",
-                    "source": "literature_batch.jsonl",
+                    "source": "literature_batch.json",
                     "locator": "line:1",
                     "quote": "ThermoPET-5M achieves Tm = 74.2 C and 92.4% depolymerization of 28% crystalline PET film at 60 C",
                 }
