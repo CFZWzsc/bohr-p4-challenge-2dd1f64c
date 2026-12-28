@@ -1,71 +1,63 @@
-# CiteSieve Studio 离线容器资源与工具映射清单
-schema_version: "2.0"
-skill_slug: cite-sieve-rank-studio
+# PrismScreenRank Studio 离线运行与复用资源清单
+schema_version: "2.1"
+skill_slug: prism-screen-rank-studio
 locale: zh-CN
 network_access: disabled
 
 python_runtime:
   minimum_version: "3.10"
   core_dependencies:
-    - stdlib-only
+    - python_stdlib
   guarded_optional_decoders:
-    - package: pymupdf
-      module: fitz
-      isolation: try_except_ImportError
-      fallback: stdlib_flate_pdf_reader
-    - package: pypdf
-      module: pypdf
-      isolation: try_except_ImportError
-      fallback: stdlib_flate_pdf_reader
-
-container_tools_compatible:
-  - scientific-python
-  - official-deepseek-harness
-  - pdf-text-tool
-  - pdf-render-tool
-  - ocr-tool
-  - latex-compiler
-  - office-renderer
-  - browser-automation
-  - font-discovery
+    - package_name: pymupdf
+      import_statement: import pymupdf as fitz
+      fallback_statement: import fitz
+      guard_policy: nested_try_except_ImportError
+    - package_name: pypdf
+      import_statement: from pypdf import PdfReader
+      guard_policy: try_except_ImportError
 
 cli_interface:
-  entrypoint: scripts/run_skill_safe.py
+  entry_script: scripts/run_skill_safe.py
   subcommands:
-    - prepare
-    - finalize
-    - selftest
-    - case_smoke
+    analyze: "预分析并生成简报、无损档案、CSV 台账与审计快照"
+    audit: "契约核验与终审（运行时建议附加 --autofix）"
+    selftest: "12 组离线正反例自检（亦支持 --selftest 标志）"
+    case_smoke: "--case <case.json> --output <result.json> 三态冒烟"
 
-accepted_input_formats:
-  - json
-  - jsonl
-  - csv
-  - tsv
-  - bib
-  - ris
-  - md
-  - txt
-  - pdf
+input_formats_supported:
+  - .json
+  - .jsonl
+  - .csv
+  - .tsv
+  - .bib
+  - .ris
+  - .md
+  - .txt
+  - .pdf
 
-deliverables:
-  contract_primary:
+deliverable_files:
+  user_authored:
     - result.json
     - screening-ranking-report.md
-  auxiliary_tables:
-    - sieve_ledger.csv
-    - sieve_audit_snapshot.json
+  engine_precomputed:
+    - screening_ledger.csv
+    - dedup_and_ranking_audit.json
+  auditor_generated:
     - human_review_queue.csv
-  protected_agent_files:
-    - ranking.json
 
-bundled_directories:
+reusable_assets:
   references:
-    - references/screening_criteria_matrix.md
-    - references/dedup_and_scoring_protocol.md
-    - references/contract_verification_guide.md
-  assets:
-    - assets/tier_decision_catalog.json
-    - assets/result_contract_blueprint.json
-  samples:
-    - samples/petase_enzyme_case
+    - references/offline_snapshot_honesty_guide.md
+    - references/dedup_and_bilingual_scoring_notes.md
+    - references/contract_sync_and_selftest_guide.md
+  catalogs:
+    - assets/screening_decision_matrix.json
+    - assets/result_field_guide.json
+  checklist_templates:
+    - templates/review_checklist_template.json
+  demo_snapshot:
+    path: samples/prism_sulfide_demo
+    data_origin: synthetic_illustrative_non_benchmark
+    notice: 该目录仅用于离线功能演示与规则学习，不得混入正式评测 /input 结果。
+# workflow environment profile 20261228092411

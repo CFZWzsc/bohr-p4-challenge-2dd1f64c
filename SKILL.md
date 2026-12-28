@@ -1,61 +1,142 @@
 ---
-name: cite-sieve-rank-studio
-description: 面向离线科研文献与专利候选集合，提供多格式解析、并查集五级去重与同族折叠、反标题词面陷阱五维预评、PRISMA 排除待审赋码与非破坏性契约终审，输出可复算中文报告及结构化结果。适用于候选论文或专利相关性判别、去噪归并与优先级排序任务。
+name: search-evidence-workflow
+description: 离线文献与专利候选筛选排序
 ---
 
-# 科研文献筛选与智能排序工坊（CiteSieve Studio）
+# 离线文献与专利候选筛选排序
 
-## 触发范围与离线认知红线
+## 任务定位与边界
 
-- **适用情形**：给定明确研究问题、纳排条件或时间区间，以及 `/input` 内的本地文献/专利候选清单，要求逐条完成相关性分级、去重归并、冲突待审与稳定排序。若用户仅咨询口径或规则诊断，则只输出规则分析与风险清单，不编造正式排序结论。
-- **不适用情形**：不执行在线数据库抓取、全文精读综述撰写或系统综述正式全文纳排。
-- **有限快照铁律**：唯一事实源为 `/input` 可读原文与元数据（JSON/JSONL、CSV/TSV、BibTeX、RIS、MD/TXT、PDF 文本层）。严禁宣称实时联网检索、全球查全率或人工专家已完成复核批准；严禁伪造输入未出现的 DOI、专利公开号或逐字引文。
+本技能面向**离线本地文献/专利候选筛选**：把 `/input` 下真实存在的多格式导出（JSON、JSONL、CSV、TSV、BibTeX、RIS、Markdown、TXT、含文本层 PDF）解析为统一记录集，完成中英概念桥接、五维打分、以发表版本优先的多级去重与专利同族折叠，再输出中文筛选排序报告与结构化 `result.json`。
 
-## 核心筛选口径、归并守恒与排序不变量
+唯一事实来源是 `/input` 的实际文件内容。不声称进行实时在线库检索，不给出全局/世界级查全率，不声称已完成人工专家评审或批准；不编造 DOI、专利公开号或任何在 `/input` 中不存在的引文片段。
 
-1. **四态相关性 × 五级处置分层**：逐条给出相关性（`directly_relevant` / `indirectly_relevant` / `not_relevant` / `undetermined_needs_review`）与处置层级（`retain_core_evidence` > `retain_secondary_context` > `pending_human_review` > `exclude_out_of_scope` > `merged_duplicate`）。每条排除或待审项须附 PRISMA 风格机器可读码（`EX-DUP`/`EX-TYPE`/`EX-SYS`/`EX-METH`/`EX-TIME`/`EX-SCOPE`/`REV-CONFLICT`/`REV-META`/`REV-BORDERLINE`）与原文逐字短引。
-2. **并查集五级去重与全量守恒**：严格满足 `n_raw == n_canonical + n_merged` 与 `n_canonical == n_core + n_secondary + n_pending + n_excluded`，零静默遗漏。按显式重复链接 → 精确 DOI/PMID/arXiv/专利号 → DOCDB 同族与优先权号 → 预印本镜像 → 双语题名+作者近重复归并，首选正式同行评审版为主记录并记录字段差异。
-3. **反标题陷阱五维评分与六级平局阶梯**：`F1` 问题契合（0–30，摘要与权利要求权重为题名的 `2.25` 倍）、`F2` 体系与 IPC/CPC 匹配（0–20）、`F3` 方法定量严谨度（0–20）、`F4` 证据类型权重（0–20，原创实证 20 > 专利披露 18 > 方法基准 14 > 缺元数据 8 > 综述 6 > 社论 0）、`F5` 时间窗与元数据完整度（0–10）。平局严格按 `tier_priority DESC -> composite_score DESC -> evidence_type_weight DESC -> (F1+F2) DESC -> year DESC -> record_id ASC` 锁定；无冻结参考集时诚实标 `not_provided_in_snapshot`。
-4. **分歧待审与契约零覆盖保护**：输入中的意见分歧测试件与缺摘要条目强制分流至 `pending_human_review`（`human_review_status: "pending_unexecuted"`），不擅自拍板；若契约要求 `ranking.json`，脚本绝不覆写该文件。
+## 环境与分工
 
-## 三阶段紧凑工作流（目标 5–6 轮收敛）
+输入侧：`/input/case.json`（含 `output_contract`）、`/input/task.md`（含 `cutoff_k`），以及候选文献/专利导出文件。工作侧：`/app/work`。交付侧：`/app/output`。
 
-> **执行纪律**：Shell 工具**仅允许**运行下方第 1 阶段 `prepare` 与第 3 阶段 `finalize --autofix` 两条命令；**严禁**执行 `ls`、`head`、`cat`、`list_dir`、`python3 -c` 或读取 `scripts/*.py`、`references/*`、`assets/*`、`samples/*`。
+- Python `analyze` 负责解析输入并产出摘要、`screening_brief.md`、`candidate_dossier.txt`、`screening_ledger.csv`、`dedup_and_ranking_audit.json`。
+- Python `audit --autofix` 负责归一化契约结构、层级、重复指针、根键、状态、守恒计数、引文与体积。
+- 智能体负责读取运行时文件与已生成的 brief/dossier，撰写中文报告与 `result.json`，提供中文 `reason_zh` 与证据引文。
+- 智能体不阅读 `scripts/*.py`，不读取预设的 `assets/`、模板、样本等参考物，也不把 `/app/output` 下预生成的辅助表当作分析替代品。
+- 文件读写只用 `read_file` 与 `write_file`；shell 仅用于下述两条规定命令，不做 `ls`/`dir`/`head`/`tail`/`cat`/管道/重定向/`python3 -c`/临时脚本。
 
-### 第 1 阶段 · 确定性解析、并查集去重与五维基线预评（`prepare`）
+## 阶段一：预分析
 
-```bash
-python3 -B /skills/weekly-skill/scripts/run_skill_safe.py prepare --input /input --work /app/work --out /app/output
-```
-
-自动摄取 `/input` 多格式语料（PDF 文本提取采用安全异常隔离与标准库回退），完成中英双语分词、IPC/CPC 与权利要求核验、五级归并、反标题陷阱预评、平局组审计与守恒核算；在 `/app/work/` 生成紧凑简报 `sieve_brief.md` 与无损摘要档案 `corpus_abstracts.txt`，在 `/app/output/` 写出辅助台账 `sieve_ledger.csv` 与 `sieve_audit_snapshot.json`（绝不触碰 `ranking.json`）。
-
-### 第 2 阶段 · 并行精读、相关性校准与分步写出中文报告和契约 JSON
-
-1. **单轮并行读取**：使用 `read_file` 一次并行读完 `/input/case.json`、`/app/work/sieve_brief.md`、`/app/work/corpus_abstracts.txt` 及 `/input/task.md`（若存在）；**严禁额外读取 `/app/output/*` 预置辅助文件**，读完立即进入写出。
-2. **分步校准写出（防单轮 16,384 tokens 截断）**：
-   - 先用 `write_file` 写出中文复盘报告 `/app/output/screening-ranking-report.md`（7–13 KB），依次交代研究范围与有限快照声明、分层口径与排除码明细、数量守恒与去重/同族簇、专利分类号与日期窗核查、反标题陷阱打分与六级平局裁决、`top-k` 构成、待人工复核队列及认知边界。（若契约额外声明 `ranking.json`，另行用 `write_file` 写出真实排序内容。）
-   - 再用 `write_file` 写出紧凑结构化 `/app/output/result.json`（目标 10–18 KB，严控 `<= 22,528 B`）：顶层 100% 覆写 `/input/case.json -> output_contract` 全部根键与原样 `case_id`；完整健康语料 `status` 依契约枚举优先取 `"answered"`；覆盖全量 `n_raw` 条候选、镜像簇与待审队列，关键判定配输入原文逐字短引（`<= 135` 字符）；真实零异常/零冲突/零排除列表诚实保留 `[]`。
-
-### 第 3 阶段 · 非破坏性终审与无损压紧（`finalize --autofix`，恒返回退出码 0）
+在 `/input` 上执行 analyze，随后打印 JSON 摘要与守恒计数，确认 brief、dossier、台账与审计 JSON 均已生成：
 
 ```bash
-python3 -B /skills/weekly-skill/scripts/run_skill_safe.py finalize --input /input --work /app/work --out /app/output --autofix
+python3 -B /skills/weekly-skill/scripts/run_skill__m9723a2.py analyze --input /input --work /app/work --out /app/output
 ```
 
-终审脚本恒以非阻塞退出码 `0` 结束，自动完成：嵌套根键提升、状态枚举对齐、`ranking.json` 只读保护（绝不覆写）、真实零计数空数组保留、`>= 0.88` 轻度漂移显式引文原文回正、伪造 DOI/专利号与离线越界表述拦截、同步写出 `human_review_queue.csv`，并在体积超 `22,528 B` 时对非保护叙事字段执行引文安全无损压紧。一旦 stdout 返回 `"ok": true` 且 `"stop_recommended": true`，**严禁再调用任何工具（含 `list_dir`、`read_file` 或 `python3 -c`）**，直接回复简明中文摘要结束任务；若有 `blocking_issues`，仅修补报错项后复跑一次。
+## 阶段二：并行精读
 
-## 异常边界与退化约定
+一次性并行读取运行时文件：`/input/case.json`、`/input/task.md`，以及生成的 `/app/work/screening_brief.md`、`/app/work/candidate_dossier.txt`。单轮完成，缺失文件跳过，不做目录探查。`cutoff_k` 取 `task.md` 的设定，其次取 `case.json` 的 `top_k`。
 
-| 边界状况 | 规定处置 |
-| --- | --- |
-| 输入目录缺失或候选为空 | 输出合法降级 `result.json`（`missing_input` / `insufficient_evidence`），退出码 `0`，零补造 |
-| 缺摘要或扫描件 PDF 无文本层 | 归入 `pending_human_review` 与 `REV-META`，保留不确定性说明 |
-| 标注意见分歧或字段版本矛盾 | 原样并列记录各方意见，恒标 `pending_unexecuted`，不虚构裁决 |
-| 标题堆词综述或跨体系噪声 | 依赖摘要 `2.25×` 权重与类型分差，将核心实证与实质专利稳置前排 |
-| 大量同分或临近预算上限 | 严格按六级平局阶梯稳定排位；预算紧张时先保契约完整并如实标 `partial` |
+## 阶段三：撰写中文报告
 
-## 渐进披露参考与复用资产
+写出 `/app/output/screening-ranking-report.md`（建议 7–14 KB），覆盖六个必备章节：研究问题与评分口径、多级去重与同族折叠、五维打分与排序、标题陷阱与排除编码、待人工复核队列、覆盖度与守恒核对。文中引用必须逐字取自对应的 `/input` 文件，并明确写出 `pending_unexecuted` 与 `global_recall=null`。
 
-- 规则手册：`references/screening_criteria_matrix.md`、`references/dedup_and_scoring_protocol.md`、`references/contract_verification_guide.md`
-- 复用模板与离线示例：`assets/tier_decision_catalog.json`、`assets/result_contract_blueprint.json`、`samples/petase_enzyme_case/`
+## 阶段四：撰写 result.json
+
+写出 `/app/output/result.json`，补齐 `output_contract` 的全部根键，按 `candidates`/`screening`/`ranking`/`coverage` 组织（或采用 `ranked_candidates` 变体），保持紧凑 JSON：建议小于 19,000 字节，绝对不得超过 22528 UTF-8 字节。
+
+```json
+{
+  "case_id": "DEMO-X1",
+  "status": "answered",
+  "sources": ["/input/case.json", "/input/task.md"],
+  "change_records": ["……中文变更记录，3–6 条……"],
+  "relevance_rubric_and_tiebreak": {
+    "research_question": "……",
+    "weights": { "F1": 0.3, "F2": 0.25, "F3": 0.2, "F4": 0.15, "F5": 0.1 },
+    "tie_break_ladder": ["……", "……"],
+    "conservation": { "n_raw": 0, "n_canonical": 0, "n_merged": 0 }
+  },
+  "ranked_candidates": [
+    {
+      "rank": 1, "record_id": "ITEM-A1", "cluster_id": "C-01", "title": "……",
+      "year": 2021, "identifier": "……", "relevance_level": "directly_relevant",
+      "screening_tier": "retain_core_evidence", "evidence_type": "abstract",
+      "scores": { "F1": 5, "F2": 4, "F3": 4, "F4": 3, "F5": 5 },
+      "composite_score": 4.35, "decision_codes": [], "title_trap_flag": false,
+      "source_file": "……", "reason_zh": "……40–120 汉字……"
+    }
+  ],
+  "dedup_and_preprint_clusters": [
+    {
+      "cluster_id": "C-01", "canonical_record_id": "ITEM-A1", "canonical_identifier": "……",
+      "source_dbs": ["……"],
+      "mirrors": [
+        { "mirror_record_id": "ITEM-B2", "merge_tier": 2, "is_preprint": true,
+          "merge_evidence": "……", "field_conflicts": [] }
+      ]
+    }
+  ],
+  "title_trap_and_exclusion_audit": [
+    { "record_id": "ITEM-B2", "screening_tier": "exclude_out_of_scope",
+      "title_trap_flag": true, "decision_codes": ["EX-SYS"], "reason_zh": "……" }
+  ],
+  "human_review_queue": [],
+  "evidence": [ { "record_id": "ITEM-A1", "source": "/input/…", "quote": "……" } ],
+  "uncertainties": [],
+  "report": "screening-ranking-report.md"
+}
+```
+
+候选变体契约可使用 `dedup_and_family_clusters` 与 `screening_rubric_and_tiebreak` 作为对应键名；`candidates`/`screening` 变体则保留 `record_id`、`decision`、`abstract_evidence`、`reason_zh` 等字段，`coverage` 中固定 `screened_all_raw=true`、`silent_drops=0`、`global_recall=null`。
+
+## 阶段五：契约审计
+
+执行审计并自动修复，随后同步层级、重复指针、根键、状态与守恒计数，保留 `reason_zh` 原文：
+
+```bash
+python3 -B /skills/weekly-skill/scripts/run_skill__m9723a2.py audit --input /input --work /app/work --out /app/output --autofix
+```
+
+审计返回体示例（`ok` 与 `stop_recommended` 均为布尔字面量）：
+
+```json
+{
+  "ok": true,
+  "stop_recommended": true,
+  "blocking_issues": [],
+  "metrics": {
+    "case_id": "DEMO-X1",
+    "status": "answered",
+    "records_accounted": 2,
+    "records_total": 2,
+    "result_json_bytes": 11840
+  }
+}
+```
+
+## 阶段六：停止或定向修复
+
+一旦返回 `ok=true` 且 `stop_recommended=true`、`blocking_issues` 为空，立即停止：不再读取、不再改写、不再重跑。若出现阻塞项（`"ok": false`），只修复一次并重跑审计一次，审计总次数上限为 2。全流程目标 5–7 轮工具调用。
+
+## 阈值、枚举与守恒
+
+- `relevance_level`：`directly_relevant` | `indirectly_relevant` | `not_relevant` | `undetermined_needs_review` | `not_applicable_duplicate`。
+- `screening_tier` 优先级：`retain_core_evidence`=4 > `retain_secondary_context`=3 > `pending_human_review`=2 > `exclude_out_of_scope`=1 > `merged_duplicate`=0；次级背景低于任何核心证据但高于待复核与排除。
+- `decision`：`include` | `keep` | `pending` | `exclude`。
+- 排除/合并编码：`EX-DUP`、`EX-TYPE`、`EX-SYS`、`EX-METH`、`EX-TIME`、`EX-SCOPE`；待复核编码：`REV-CONFLICT`、`REV-META`、`REV-BORDERLINE`。
+- `human_review_status` 固定为 `"pending_unexecuted"`；`global_recall` 恒为 `null`。
+- 守恒：`N_raw = N_canonical + N_merged`，`N_canonical = N_core + N_secondary + N_pending + N_excluded`；原始 `N_raw` 全部有归属，零静默丢弃。
+- 规范化记录为发表版本优先、摘要最完整者，`duplicate_of` 留空或省略；镜像必须指向真实存在的规范化 `record_id`。预印本、重复 DOI/PMID/公开号导出、DOCDB 同族一律折叠。
+- `ranking.ordered` 排除 `merged_duplicate` 镜像，从 1 连续编号；`in_top_k` 即 `rank <= cutoff_k`。
+- 每一条排除或待复核都必须同时给出匹配编码与中文理由；`reason_zh` 40–120 汉字；`evidence` 6–8 条；`change_records` 3–6 条。
+
+## 判读要点与陷阱处理
+
+中英问题桥接时，把中文需求映射到英文体系/方法/法拉第效率/电导率等指标；出现诸如 `>80%` 的显式效率阈值时，可优先保留原创实证核心证据。
+
+标题陷阱需比对句式结构，如 rather than / instead of 所标示的对照关系，命中即标 `EX-SYS` 并置 `title_trap_flag=true`。目标为电催化还原而文本落在非电催化的焊接、蠕变、航天力学且无相关指标时，判 `EX-SCOPE`。
+
+冲突样本与空摘要记录一律路由至 `pending_human_review`：冲突属于测试夹具而非真值，绝不替人工定论。
+
+若任务未要求候选处理而只需规则诊断，则按规则诊断模式作答，不伪造正式排序。
+
+## 交付与收尾
+
+交付物固定为 `/app/output/screening-ranking-report.md` 与 `/app/output/result.json`，其中 `report` 字段指向 `"screening-ranking-report.md"`。当审计返回 `ok=true`、`stop_recommended=true` 且 `blocking_issues` 为空时停止全部工具调用，并输出简短中文总结：报告已生成、原始/规范化/合并计数、核心/次级/待复核/排除计数、进入 top-k 的推荐记录，以及本次结论仅基于离线有限快照的边界说明。

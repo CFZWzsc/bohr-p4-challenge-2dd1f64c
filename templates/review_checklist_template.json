@@ -1,0 +1,46 @@
+{
+  "checks": [
+    {
+      "id": "chk_oc_keys",
+      "question": "result.json 顶层是否覆盖 output_contract 全部根键并额外包含 sources 与 change_records？"
+    },
+    {
+      "id": "chk_case_id",
+      "question": "case_id 是否与输入 case.json 逐字一致，status 是否在契约允许枚举内？"
+    },
+    {
+      "id": "chk_conservation",
+      "question": "是否同时满足 N_raw=N_canonical+N_merged 与 N_canonical=N_core+N_secondary+N_pending+N_excluded？"
+    },
+    {
+      "id": "chk_mirror_pointer",
+      "question": "每个 merged_duplicate 的 duplicate_of 是否指向真实主记录而非另一个镜像？"
+    },
+    {
+      "id": "chk_ordered_clusters",
+      "question": "ranking.ordered 是否只包含独立研究簇，序号 1..N_canonical 连续且 in_top_k 与 cutoff_k 一致？"
+    },
+    {
+      "id": "chk_conflict_meta",
+      "question": "含 opinion_a/opinion_b 的分歧夹具是否赋 REV-CONFLICT 并进入 pending_unexecuted 队列？"
+    },
+    {
+      "id": "chk_trap_scope",
+      "question": "摘要明示而非目标体系的对照句与非电催化应用是否已赋 EX-SYS/EX-SCOPE 并标记陷阱？"
+    },
+    {
+      "id": "chk_quotes",
+      "question": "所有 quote 字段是否为输入文件原文逐字子串且没有虚构 DOI 或专利公开号？"
+    },
+    {
+      "id": "chk_honesty",
+      "question": "global_recall 是否为 null，全文是否无未加否定的实时检索/全球召回/人工已批准声明？"
+    },
+    {
+      "id": "chk_report",
+      "question": "screening-ranking-report.md 是否存在、超过 450 字符且包含六节完整论证？"
+    }
+  ],
+  "template_name": "prism-pre-delivery-checklist",
+  "usage": "复制本清单用于团队离线复核；正式 Harbor 作答以 /input/case.json 的 output_contract 为准"
+}

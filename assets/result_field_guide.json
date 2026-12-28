@@ -1,0 +1,118 @@
+{
+  "empty_array_policy": "真实计数为零的去重/分歧/待审/错误队列允许空数组；非空语义的核心列表必须实质填充",
+  "guide_version": "prism-envelope-guide-2.1",
+  "quote_rules": {
+    "explicit_fields": [
+      "quote",
+      "verbatim_quote",
+      "evidence_quote",
+      "source_quote"
+    ],
+    "grounding_requirement": "长度 ≥12 的 quote 值须为 /input 某个文件原文的逐字子串；终审支持 ≥0.88 相似度吸附与逐字片段替换",
+    "minimum_verified_anchors": "至少 min(4, 候选总数) 条，建议 evidence 列表提供 6–8 条"
+  },
+  "schema_families": {
+    "cluster_ranking_family": {
+      "candidate_item_fields": [
+        "record_id",
+        "cluster_id",
+        "title",
+        "identifier",
+        "year",
+        "venue",
+        "metadata_completeness",
+        "duplicate_of",
+        "merge_tier"
+      ],
+      "coverage_required_counters": [
+        "n_raw",
+        "n_canonical",
+        "n_merged",
+        "n_core",
+        "n_secondary",
+        "n_pending",
+        "n_excluded",
+        "conservation_verified",
+        "screened_all_raw",
+        "silent_drops",
+        "global_recall"
+      ],
+      "ranking_object_fields": {
+        "cutoff_k": "整数截断阈值",
+        "independent_clusters": "独立研究簇数量（等于 N_canonical）",
+        "ordered": "只含非 merged_duplicate 条目的数组，元素字段 rank/record_id/cluster_id/screening_tier/composite_score/in_top_k",
+        "tie_groups": "平局组列表",
+        "top_k_composition": "前 k 名 ID 与核心占比统计"
+      },
+      "screening_item_fields": [
+        "record_id",
+        "cluster_id",
+        "decision",
+        "screening_tier",
+        "relevance_level",
+        "codes",
+        "evidence_type",
+        "composite_score",
+        "abstract_evidence",
+        "reason_zh"
+      ],
+      "signature_keys": [
+        "candidates",
+        "screening",
+        "ranking",
+        "coverage"
+      ]
+    },
+    "ranked_candidates_family": {
+      "cluster_list_fields": [
+        "cluster_id",
+        "canonical_record_id",
+        "canonical_identifier",
+        "source_dbs",
+        "mirrors"
+      ],
+      "mirror_item_fields": [
+        "mirror_record_id",
+        "merge_tier",
+        "is_preprint",
+        "merge_evidence",
+        "field_conflicts"
+      ],
+      "ranked_item_fields": [
+        "rank",
+        "record_id",
+        "cluster_id",
+        "title",
+        "year",
+        "identifier",
+        "relevance_level",
+        "screening_tier",
+        "evidence_type",
+        "scores",
+        "composite_score",
+        "decision_codes",
+        "title_trap_flag",
+        "source_file",
+        "reason_zh"
+      ],
+      "scores_subkeys": [
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "F5"
+      ],
+      "signature_keys": [
+        "relevance_rubric_and_tiebreak",
+        "ranked_candidates",
+        "title_trap_and_exclusion_audit"
+      ]
+    }
+  },
+  "shared_root_fields": {
+    "case_id": "与输入 case.json 的 case_id 完全一致",
+    "change_records": "3–6 条中文变更说明，交代归并、排除、待审与同步动作",
+    "sources": "实际参与分析的输入文件相对路径列表",
+    "status": "优先取契约 status.enum 允许的 answered（或对应完成态同义词）"
+  }
+}
