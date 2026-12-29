@@ -1,0 +1,43 @@
+{
+  "blueprint_version": "scholar-sieve-contract-v2",
+  "target_max_bytes": 20500,
+  "hard_max_bytes": 22528,
+  "contract_family_a_keys": [
+    "case_id",
+    "status",
+    "queries",
+    "candidates",
+    "screening",
+    "ranking",
+    "coverage",
+    "omissions",
+    "evidence",
+    "uncertainties",
+    "sources",
+    "change_records",
+    "report"
+  ],
+  "contract_family_b_keys": [
+    "case_id",
+    "status",
+    "screening_rubric_and_tiebreak",
+    "conservation_audit",
+    "ranked_candidates",
+    "dedup_and_family_clusters",
+    "patent_and_datewindow_audit",
+    "human_review_queue",
+    "evidence_anchors",
+    "processing_errors",
+    "sources",
+    "uncertainties_and_limits",
+    "report_file"
+  ],
+  "mandatory_invariants": {
+    "conservation_raw": "n_raw == n_canonical + n_merged",
+    "conservation_canonical": "n_canonical == n_core + n_secondary + n_pending + n_excluded",
+    "independent_ranking_only": "ranking.ordered excludes all merged_duplicate records",
+    "human_review_honesty": "pending_human_review always carries human_review_status == pending_unexecuted",
+    "offline_recall": "global_recall == null",
+    "zero_ris_residue": "no raw TY - / AB - / ER - tags in any output field"
+  }
+}

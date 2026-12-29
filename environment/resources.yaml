@@ -1,63 +1,64 @@
-# PrismScreenRank Studio 离线运行与复用资源清单
-schema_version: "2.1"
-skill_slug: prism-screen-rank-studio
-locale: zh-CN
-network_access: disabled
+# Runtime resource manifest for ScholarSieveRanker
+skill:
+  name: scholar-sieve-ranker
+  version: "2.0.0"
+  locale: zh-CN
+  offline_only: true
 
-python_runtime:
-  minimum_version: "3.10"
-  core_dependencies:
-    - python_stdlib
-  guarded_optional_decoders:
-    - package_name: pymupdf
-      import_statement: import pymupdf as fitz
-      fallback_statement: import fitz
-      guard_policy: nested_try_except_ImportError
-    - package_name: pypdf
-      import_statement: from pypdf import PdfReader
-      guard_policy: try_except_ImportError
+execution:
+  python_min: "3.10"
+  stdlib_only_core: true
+  optional_pdf_backends:
+    - module: fitz
+      package: pymupdf
+      import_guard: try_except_ImportError
+    - module: pypdf
+      package: pypdf
+      import_guard: try_except_ImportError
 
-cli_interface:
-  entry_script: scripts/run_skill_safe.py
-  subcommands:
-    analyze: "预分析并生成简报、无损档案、CSV 台账与审计快照"
-    audit: "契约核验与终审（运行时建议附加 --autofix）"
-    selftest: "12 组离线正反例自检（亦支持 --selftest 标志）"
-    case_smoke: "--case <case.json> --output <result.json> 三态冒烟"
+scripts:
+  entrypoint: scripts/run_skill_safe.py
+  modules:
+    - scripts/litscreen_core/__init__.py
+    - scripts/litscreen_core/schema_types.py
+    - scripts/litscreen_core/source_harvester.py
+    - scripts/litscreen_core/identity_merger.py
+    - scripts/litscreen_core/relevance_ranker.py
+    - scripts/litscreen_core/delivery_gate.py
+  cli_modes:
+    - analyze
+    - audit
+    - standalone_case
+    - selftest
 
-input_formats_supported:
-  - .json
-  - .jsonl
-  - .csv
-  - .tsv
-  - .bib
-  - .ris
-  - .md
-  - .txt
-  - .pdf
+inputs:
+  formats:
+    - json
+    - jsonl
+    - csv
+    - tsv
+    - bib
+    - ris
+    - md
+    - txt
+    - pdf
 
-deliverable_files:
-  user_authored:
+outputs:
+  primary_files:
     - result.json
     - screening-ranking-report.md
-  engine_precomputed:
+  synchronized_companions:
     - screening_ledger.csv
-    - dedup_and_ranking_audit.json
-  auditor_generated:
     - human_review_queue.csv
+    - dedup_and_ranking_audit.json
 
-reusable_assets:
+documentation_and_templates:
   references:
-    - references/offline_snapshot_honesty_guide.md
-    - references/dedup_and_bilingual_scoring_notes.md
-    - references/contract_sync_and_selftest_guide.md
-  catalogs:
-    - assets/screening_decision_matrix.json
-    - assets/result_field_guide.json
-  checklist_templates:
-    - templates/review_checklist_template.json
-  demo_snapshot:
-    path: samples/prism_sulfide_demo
-    data_origin: synthetic_illustrative_non_benchmark
-    notice: 该目录仅用于离线功能演示与规则学习，不得混入正式评测 /input 结果。
-# workflow environment profile 20261228092411
+    - references/criteria_and_coding_guide.md
+    - references/merging_and_scoring_protocol.md
+    - references/contract_sync_and_guards.md
+  assets:
+    - assets/decision_rubric.json
+    - assets/contract_blueprint.json
+  demo_case:
+    - examples/demo-case/case.json

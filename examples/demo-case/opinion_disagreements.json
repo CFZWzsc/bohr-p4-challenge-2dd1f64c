@@ -1,0 +1,13 @@
+{
+  "fixture_notice": "Explicitly labeled synthetic conflicting-opinions input fixture (not an expected gold answer).",
+  "conflicting_opinions": [
+    {
+      "record_id": "NZ-04",
+      "opinions": [
+        "reviewer_a: retain_core_evidence (1.9 mS cm-1 exceeds the 1.5 mS cm-1 room-temperature conductivity threshold in NASICON sodium electrolyte)",
+        "reviewer_b: exclude_short_cycling (80 h low-current cycling is insufficient to prove long-term sodium dendrite suppression)"
+      ],
+      "conflict_reason": "Disagreement on minimum cycling duration required to count as dendrite-suppression evidence."
+    }
+  ]
+}

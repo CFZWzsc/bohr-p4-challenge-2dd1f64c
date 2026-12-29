@@ -1,0 +1,54 @@
+{
+  "case_id": "demo-nasicon-grain-boundary-2026",
+  "research_question": "哪些晶界相工程与异价掺杂策略能够在 2020–2025 年间将 NASICON 型固态钠离子电池电解质的室温离子电导率提升至 > 1.5 mS cm-1 并显著抑制钠枝晶生长？",
+  "timeframe": "2020-2025",
+  "top_k": 5,
+  "keywords": [
+    "NASICON",
+    "Na3Zr2Si2PO12",
+    "NZSP",
+    "sodium",
+    "Na-ion",
+    "solid-state",
+    "electrolyte",
+    "grain boundary",
+    "ionic conductivity",
+    "dendrite",
+    "sintering",
+    "固态电解质",
+    "钠离子",
+    "晶界",
+    "离子电导率"
+  ],
+  "inclusion_criteria": [
+    "研究对象必须为 NASICON 型固态钠离子电池无机固态电解质（如 Na3Zr2Si2PO12/NZSP 及其掺杂体系）",
+    "提供实测室温离子电导率、对称电池循环稳定性或明确独立权利要求技术特征",
+    "发表年份或有效优先权年份处于 2020–2025 年时间窗内"
+  ],
+  "exclusion_criteria": [
+    "非钠离子固态体系（如石榴石型 LLZO 锂离子电池固态电解质或传统液态电解液）",
+    "2020 年以前的早期烧结工艺文献",
+    "纯行业政策社论、新闻评论或无实测数据支撑的短评"
+  ],
+  "output_contract": {
+    "case_id": "string",
+    "status": {
+      "type": "string",
+      "enum": ["answered", "partial", "insufficient_evidence", "missing_input"]
+    },
+    "screening_rubric_and_tiebreak": "object",
+    "conservation_audit": "object",
+    "ranked_candidates": "array",
+    "dedup_and_family_clusters": "array",
+    "patent_and_datewindow_audit": "object",
+    "human_review_queue": "array",
+    "evidence_anchors": "array",
+    "processing_errors": "array",
+    "sources": "array",
+    "uncertainties_and_limits": "array",
+    "report_file": {
+      "type": "path",
+      "value": "screening-ranking-report.md"
+    }
+  }
+}

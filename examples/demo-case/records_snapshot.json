@@ -1,0 +1,106 @@
+{
+  "notice": "SYNTHETIC_FICTIONAL_DEMO_SNAPSHOT_ONLY",
+  "candidates": [
+    {
+      "record_id": "NZ-01",
+      "title": "Scandium-fluoride amorphous grain boundary phase boosting room-temperature ionic conductivity in NASICON sodium solid-state electrolytes",
+      "authors": "Zhou W, Kang Y, Peng R",
+      "year": 2024,
+      "doi": "10.5555/demo.nzsp.2024.101",
+      "study_type": "original_empirical",
+      "database": "DemoCrossref",
+      "abstract": "We introduce a ScF3-derived amorphous grain boundary phase into Na3Zr2Si2PO12 (NASICON) solid-state sodium-ion electrolytes via low-temperature liquid-phase sintering. Across n=20 ceramic pellets, total room-temperature ionic conductivity reaches 3.4 mS cm-1 (p=0.001) and Na|NASICON|Na symmetric cells sustain 1500 h dendrite-free cycling at 0.5 mA cm-2."
+    },
+    {
+      "record_id": "NZ-02",
+      "title": "Dual-site Zn/La co-doping lowers grain boundary activation energy in dense NASICON solid-state sodium electrolytes",
+      "authors": "Ma J, Liang C, Tao H",
+      "year": 2023,
+      "doi": "10.5555/demo.nzsp.2023.102",
+      "study_type": "original_empirical",
+      "database": "DemoScopus",
+      "abstract": "Co-doping Zn2+ and La3+ into NASICON Na3Zr2Si2PO12 suppresses zirconium-deficient grain boundary secondary phases, achieving 2.6 mS cm-1 room-temperature sodium ionic conductivity across n=15 samples and a critical current density of 2.1 mA cm-2 without dendrite shorting over 900 h."
+    },
+    {
+      "record_id": "NZ-03",
+      "title": "Ultrafast spark plasma sintering of Mg-doped NASICON solid-state sodium electrolyte pellets with tailored grain boundaries",
+      "authors": "Bai X, Yuan Q",
+      "year": 2022,
+      "doi": "10.5555/demo.nzsp.2022.103",
+      "study_type": "original_empirical",
+      "database": "DemoCrossref",
+      "abstract": "Spark plasma sintering of Mg-substituted NASICON solid-state sodium electrolytes yields 98.6% relative density across n=12 pellets, raising room-temperature ionic conductivity to 2.0 mS cm-1 with reduced intergranular impedance and 650 h stable sodium stripping/plating."
+    },
+    {
+      "record_id": "NZ-04",
+      "title": "Borate glass-ceramic grain boundary sintering aid for NASICON sodium solid-state electrolytes",
+      "authors": "Feng L, Shi D",
+      "year": 2024,
+      "doi": "10.5555/demo.nzsp.2024.104",
+      "study_type": "original_empirical",
+      "database": "DemoScopus",
+      "abstract": "Adding 2 wt% Na2B4O7 glass sintering aid densifies NASICON Na3Zr2Si2PO12 grain boundaries and raises ionic conductivity to 1.9 mS cm-1 across n=10 pellets, though symmetric sodium dendrite cycling was only recorded for 80 h at low current density."
+    },
+    {
+      "record_id": "NZ-05",
+      "title": "Grain Boundary Engineering, Ionic Conductivity, and Dendrite Suppression in NASICON Solid-State Sodium-Ion Electrolytes: A Comprehensive Review",
+      "authors": "Gu S, Wen Z",
+      "year": 2025,
+      "doi": "10.5555/demo.nzsp.2025.105",
+      "study_type": "review",
+      "database": "DemoScopus",
+      "abstract": "This comprehensive narrative review summarizes published NASICON Na3Zr2Si2PO12 doping mechanisms, grain boundary impedance models, and dendrite suppression progress in solid-state sodium batteries without reporting new experimental measurements."
+    },
+    {
+      "record_id": "NZ-06",
+      "title": "Grain boundary engineering for high room-temperature ionic conductivity in solid-state battery ceramic electrolytes",
+      "authors": "Hu T, Ding N",
+      "year": 2024,
+      "doi": "10.5555/demo.llzo.2024.106",
+      "study_type": "original_empirical",
+      "database": "DemoCrossref",
+      "abstract": "We fabricate Ta-doped garnet LLZO lithium-ion solid-state electrolytes rather than sodium NASICON ceramics, achieving 1.2 mS cm-1 Li+ conductivity across n=14 lithium-metal cells with zero sodium-ion involvement."
+    },
+    {
+      "record_id": "NZ-07",
+      "title": "Conventional solid-state reaction of Na3Zr2Si2PO12 NASICON pellets at 1250 C",
+      "authors": "Song P, Wei B",
+      "year": 2016,
+      "doi": "10.5555/demo.nzsp.2016.107",
+      "study_type": "original_empirical",
+      "database": "DemoArchive",
+      "abstract": "Early 2016 conventional sintering study of undoped NASICON sodium ceramics reporting 0.65 mS cm-1 room-temperature ionic conductivity prior to the 2020-2025 evaluation window."
+    },
+    {
+      "record_id": "NZ-08",
+      "title": "Editorial commentary on sodium battery raw material supply chains and mineral pricing",
+      "authors": "Battery Policy Desk",
+      "year": 2024,
+      "doi": "10.5555/demo.ed.2024.108",
+      "study_type": "editorial",
+      "database": "DemoNews",
+      "abstract": "Brief policy editorial discussing carbonate mining tariffs and battery manufacturing subsidies without any NASICON solid electrolyte experimental measurements."
+    },
+    {
+      "record_id": "NZ-09",
+      "title": "Halide-rich grain boundary coating suppressing dendrite penetration in NASICON sodium solid-state electrolytes",
+      "authors": "Cao M, Ren F",
+      "year": 2024,
+      "doi": "10.5555/demo.nzsp.2024.109",
+      "study_type": "article",
+      "database": "DemoIndex",
+      "abstract": ""
+    },
+    {
+      "record_id": "NZ-10",
+      "title": "Scandium-fluoride amorphous grain boundary phase boosting room-temperature ionic conductivity in NASICON sodium solid-state electrolytes",
+      "authors": "Zhou W, Kang Y, Peng R",
+      "year": 2023,
+      "doi": "10.26434/demo.chemrxiv.2023.101",
+      "study_type": "preprint",
+      "is_preprint": true,
+      "database": "ChemRxiv",
+      "abstract": "Preprint version of ScF3 amorphous grain boundary engineered NASICON solid-state sodium electrolyte achieving 3.4 mS cm-1 conductivity and 1500 h cycling across n=20 pellets."
+    }
+  ]
+}

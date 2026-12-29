@@ -1,0 +1,59 @@
+{
+  "rubric_version": "scholar-sieve-ranker-v2",
+  "relevance_enum": [
+    {"id": "directly_relevant", "zh": "直接相关", "criteria": "研究问题、目标体系、实证或专利方法及时间窗全部命中"},
+    {"id": "indirectly_relevant", "zh": "间接相关", "criteria": "主题相关但属综述/评述、未审预印本或邻域参考"},
+    {"id": "not_relevant", "zh": "不相关", "criteria": "对象体系、研究类型、时间窗或应用工况明确偏离"},
+    {"id": "undetermined_needs_review", "zh": "待定_信息不足或分歧", "criteria": "存在评审分歧夹具、缺摘要或无PDF文本层，交人工复核"},
+    {"id": "not_applicable_duplicate", "zh": "不适用_已归并镜像", "criteria": "已折叠至规范主记录的重复导出、预印本或同族专利"}
+  ],
+  "action_tiers": [
+    {"id": "retain_core_evidence", "priority": 4, "decision": "include", "zh": "保留-核心实证与实质专利"},
+    {"id": "retain_secondary_context", "priority": 3, "decision": "keep", "zh": "保留-综述与次级背景"},
+    {"id": "pending_human_review", "priority": 2, "decision": "pending", "zh": "待定-人工复核(pending_unexecuted)"},
+    {"id": "exclude_out_of_scope", "priority": 1, "decision": "exclude", "zh": "排除-不符合纳排标准"},
+    {"id": "merged_duplicate", "priority": 0, "decision": "exclude", "zh": "归并-重复与同族镜像"}
+  ],
+  "secondary_ceilings": {
+    "review_or_survey_max_tier": "retain_secondary_context",
+    "review_or_survey_max_score": 70.0,
+    "review_below_min_core_margin": 4.0,
+    "preprint_unverified_max_score": 76.0
+  },
+  "facet_weights": {
+    "F1_question_alignment": 30,
+    "F2_system_and_classification": 20,
+    "F3_empirical_rigor": 20,
+    "F4_evidence_type": 20,
+    "F5_timeframe_and_metadata": 10,
+    "abstract_to_title_weight_ratio": 2.2
+  },
+  "evidence_type_scores": {
+    "original_empirical": 20,
+    "patent_technical_disclosure": 18,
+    "method_or_benchmark": 14,
+    "preprint_unverified": 10,
+    "metadata_incomplete": 8,
+    "review_or_survey": 6,
+    "editorial_or_commentary": 0
+  },
+  "reason_codes": {
+    "EX-DUP": "重复导出、预印本镜像或DOCDB同族专利已归并至主记录",
+    "EX-TYPE": "社论、新闻评论或勘误等非实质研究文献类型",
+    "EX-SYS": "研究对象、材料体系、物种或目标人群错配",
+    "EX-METH": "研究设计或方法学不符合纳排限定条件",
+    "EX-TIME": "发表年份或有效优先权年份超出目标时间窗",
+    "EX-SCOPE": "应用工况偏离或仅标题词面偶发重合",
+    "REV-CONFLICT": "输入夹具存在显式审稿或筛选意见分歧",
+    "REV-META": "缺失摘要、无PDF文本层或关键元数据不全",
+    "REV-BORDERLINE": "处于纳排或定量阈值边界，建议人工确认"
+  },
+  "tie_break_ladder": [
+    "tier_priority DESC",
+    "composite_score DESC",
+    "evidence_type_weight DESC",
+    "core_relevance_f1_f2 DESC",
+    "year DESC",
+    "record_id ASC"
+  ]
+}

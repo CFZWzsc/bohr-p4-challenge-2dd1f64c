@@ -1,0 +1,13 @@
+TY  - JOUR
+AN  - NZ-11
+TI  - Scandium-fluoride amorphous grain boundary phase boosting room-temperature ionic conductivity in NASICON sodium solid-state electrolytes
+AU  - Zhou, W.
+AU  - Kang, Y.
+AU  - Peng, R.
+PY  - 2024
+JO  - Demo Solid State Ionics Export
+DO  - 10.5555/demo.nzsp.2024.101
+DB  - DemoRISExport
+N1  - synthetic_fixture exact DOI duplicate export in RIS format
+AB  - RIS format export matching NZ-01 ScF3 amorphous grain boundary NASICON solid-state sodium electrolyte achieving 3.4 mS cm-1 conductivity.
+ER  - 
