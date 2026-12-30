@@ -168,8 +168,22 @@ ARXIV_PATTERN = re.compile(r"(?:arxiv[:\s/]*)?(\d{4}\.\d{4,5})(?:v\d+)?", re.IGN
 PMID_PATTERN = re.compile(r"(?:pmid[:\s]*)?(\d{6,9})\b", re.IGNORECASE)
 PATENT_PUB_PATTERN = re.compile(r"\b((?:CN|US|WO|EP|JP|KR|DE|GB|FR|AU|CA)\d{4,14}[A-Z]\d?)\b", re.IGNORECASE)
 IPC_CPC_PATTERN = re.compile(r"^[A-HY]\d{2}[A-Z](?:\d+/\d+)?$")
+IPC_CPC_EXTRACT_PATTERN = re.compile(r"\b([A-HY]\d{2}[A-Z]\s*\d+/\d+)\b")
 YEAR_PATTERN = re.compile(r"\b(19[5-9]\d|20[0-3]\d)\b")
 THRESHOLD_PATTERN = re.compile(r"(?:>|>=|≥|超过|高于|大于|above|exceed\w*|over)\s*(\d+(?:\.\d+)?)\s*(%|mS|V|h|hours|小时)", re.IGNORECASE)
+
+
+def parse_bool_flag(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    low = str(value or "").strip().lower()
+    if low in {"true", "1", "yes", "y", "on"}:
+        return True
+    if low in {"false", "0", "no", "n", "off", "", "none", "null"}:
+        return False
+    return False
 
 
 def canonicalize_doi(raw: str) -> str:
@@ -214,6 +228,9 @@ def parse_year_window(text: str) -> tuple[int | None, int | None]:
     since = re.search(r"(?:since|from|after|自|起)\s*(19[5-9]\d|20[0-3]\d)", text, re.IGNORECASE)
     if since:
         return int(since.group(1)), None
+    until = re.search(r"(?:until|before|through|截止|至)\s*(19[5-9]\d|20[0-3]\d)", text, re.IGNORECASE)
+    if until:
+        return None, int(until.group(1))
     return None, None
 
 
@@ -433,6 +450,11 @@ BILINGUAL_BRIDGE_TABLE: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("专利", ("patent", "claim", "priority", "ipc", "cpc")),
     ("有机光伏", ("opv", "organic", "pm6", "y6", "non-fullerene")),
     ("染料敏化", ("dssc", "dye-sensitized")),
+    ("单原子催化剂", ("single-atom", "sac", "catalyst", "coordination")),
+    ("水凝胶", ("hydrogel", "polymer", "crosslinked", "biocompatible")),
+    ("膜分离", ("membrane", "separation", "permeance", "selectivity")),
+    ("肿瘤免疫", ("tumor", "oncology", "immunotherapy", "checkpoint", "t-cell")),
+    ("动物实验", ("mouse", "mice", "murine", "rat", "preclinical", "in-vivo")),
 )
 
 EN_TOKEN_RE = re.compile(r"[a-z][a-z0-9+-]{1,}")

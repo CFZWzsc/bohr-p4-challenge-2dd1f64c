@@ -1,7 +1,7 @@
 # Runtime resource manifest for ScholarSieveRanker
 skill:
   name: scholar-sieve-ranker
-  version: "2.0.0"
+  version: "2.1.0"
   locale: zh-CN
   offline_only: true
 

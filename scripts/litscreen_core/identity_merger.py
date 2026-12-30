@@ -163,10 +163,10 @@ class IdentityGraphMerger:
                 sim = BilingualIndexer.dice_overlap(ptok, self.title_tokens[cdoc.record_id])
                 if sim < 0.78:
                     continue
-                author_match = bool(
-                    pdoc.first_author_surname and cdoc.first_author_surname
-                    and pdoc.first_author_surname == cdoc.first_author_surname
-                )
+                both_authors = bool(pdoc.first_author_surname and cdoc.first_author_surname)
+                author_match = both_authors and (pdoc.first_author_surname == cdoc.first_author_surname)
+                if both_authors and not author_match and sim < 0.90:
+                    continue
                 cand_rank = (-round(sim, 4), 0 if author_match else 1, yr_gap, 1 if cdoc.is_synthetic_duplicate else 0, cdoc.record_id)
                 if best_target is None or cand_rank < best_target[0]:
                     best_target = (cand_rank, cdoc, sim)
@@ -271,10 +271,12 @@ class IdentityGraphMerger:
     def _master_priority_key(self, record_id: str) -> tuple[Any, ...]:
         doc = self.by_id[record_id]
         kind = self.kind_lookup.get(record_id, EvidenceKind.INCOMPLETE)
+        is_wo_pct = 1 if (doc.patent and doc.patent.pub_number.startswith("WO")) else 0
         return (
             1 if doc.is_synthetic_duplicate else 0,
             1 if doc.is_preprint else 0,
             -kind.master_rank,
+            is_wo_pct,
             0 if len(doc.body_text) >= 40 else 1,
             -len(doc.body_text),
             -doc.completeness_ratio,

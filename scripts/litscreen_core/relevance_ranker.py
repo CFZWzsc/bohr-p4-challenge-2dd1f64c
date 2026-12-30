@@ -61,6 +61,27 @@ BASELINE_CONTROL_TOKENS: frozenset[str] = frozenset({
     "baseline", "standard", "bare", "pristine", "untreated", "reference",
     "unmodified", "traditional", "commercial",
 })
+GENERIC_EXCLUSION_STOPWORDS: frozenset[str] = frozenset({
+    "early", "prior", "before", "without", "pure", "only", "non", "data",
+    "support", "research", "study", "studies", "paper", "papers", "article",
+    "articles", "system", "systems", "material", "materials", "structure",
+    "early", "legacy", "short", "brief", "opinion", "comment", "news",
+    "早期", "以前", "以前研究", "研究", "体系", "材料", "结构", "文献", "论文",
+    "文章", "数据", "支撑", "观点", "评论", "新闻", "社论", "评述", "短评",
+    "传统", "常规", "非目标", "不含", "排除", "不符", "早期研究",
+})
+METHOD_EXCLUSION_RULE_RE = re.compile(
+    r"(?:purely\s+computational|computation(?:al)?[- ]only|dft[- ]only|simulation[- ]only|in\s+silico\s+only|纯理论计算|纯计算|纯模拟|无实验验证)",
+    re.IGNORECASE,
+)
+METHOD_PURE_COMPUTE_BODY_RE = re.compile(
+    r"(?:purely\s+computational|dft\s+calculations?\s+only|first-principles\s+calculations?\s+only|in\s+silico\s+only|without\s+experimental\s+(?:validation|verification|measurements)|纯理论计算|仅开展第一性原理计算|无实验验证)",
+    re.IGNORECASE,
+)
+EXPERIMENTAL_VERIFY_RE = re.compile(
+    r"\b(?:synthesized|fabricated|measured|tested|devices?|cells?|pellets?|cohort|randomized|field\s+observations?|实测|制备|器件|样本量)\b",
+    re.IGNORECASE,
+)
 NON_ELECTROCAT_NOISE_RE = re.compile(
     r"\b(?:welding|creep\s+rupture|aerospace\s+turbine|friction\s+stir|structural\s+fatigue)\b",
     re.IGNORECASE,
@@ -115,6 +136,8 @@ class RubricRankingEngine:
             bridge=True,
         )
         self.exclusion_tokens = self._extract_exclusion_signals(spec.exclusion_rules)
+        self.dynamic_exclusion_groups = self._extract_dynamic_exclusion_groups(spec.exclusion_rules, spec.inclusion_rules)
+        self.excludes_pure_simulation = bool(METHOD_EXCLUSION_RULE_RE.search(" ".join(spec.exclusion_rules)))
         self.targets_electrocatalysis = bool(ELECTROCAT_TARGET_RE.search(rq_blob))
 
     @staticmethod
@@ -261,7 +284,8 @@ class RubricRankingEngine:
         sys_body_cov = BilingualIndexer.coverage_ratio(self.core_system_tokens, body_toks)
         sys_title_cov = BilingualIndexer.coverage_ratio(self.core_system_tokens, title_toks)
 
-        exc_hits = self._matched_exclusions(doc.body_text, doc.title)
+        exc_hits = self._matched_exclusions(doc.body_text, doc.title, sys_body_cov)
+        method_mismatch = self._detect_method_mismatch(doc.body_text, kind)
         contrastive_trap = self._has_contrastive_exclusion(doc.body_text, exc_hits)
         non_elec_mismatch = self.targets_electrocatalysis and bool(NON_ELECTROCAT_NOISE_RE.search(full_text)) and not bool(ELECTROCAT_TARGET_RE.search(doc.body_text))
         title_only_trap = (title_cov >= 0.25 and body_cov < 0.12 and bool(doc.body_text)) or (
@@ -351,11 +375,13 @@ class RubricRankingEngine:
             relevance = RelevanceGrade.UNRELATED
             codes.append(ReasonCode.EX_TYPE)
             hr_needed, hr_status = False, "not_required"
-        elif out_of_window or exc_hits or contrastive_trap or non_elec_mismatch:
+        elif out_of_window or exc_hits or contrastive_trap or method_mismatch or non_elec_mismatch:
             tier = ActionTier.EXCLUDED
             relevance = RelevanceGrade.UNRELATED
             if exc_hits or contrastive_trap:
                 codes.append(ReasonCode.EX_SYS)
+            if method_mismatch:
+                codes.append(ReasonCode.EX_METH)
             if non_elec_mismatch:
                 codes.append(ReasonCode.EX_SCOPE)
             if out_of_window:
@@ -453,9 +479,39 @@ class RubricRankingEngine:
                 pairs.append((tag, frozenset(terms)))
         return pairs
 
-    def _matched_exclusions(self, body: str, title: str) -> list[str]:
+    def _extract_dynamic_exclusion_groups(
+        self,
+        exclusion_rules: list[str],
+        inclusion_rules: list[str],
+    ) -> list[tuple[str, frozenset[str]]]:
+        protected = self.query_tokens | self.core_system_tokens | BilingualIndexer.token_set(" ".join(inclusion_rules), bridge=True) | BASELINE_CONTROL_TOKENS | GENERIC_EXCLUSION_STOPWORDS
+        groups: list[tuple[str, frozenset[str]]] = []
+        for idx, rule in enumerate(exclusion_rules, start=1):
+            if re.search(r"\b(?:19|20)\d{2}\b", rule) or EDITORIAL_PATTERNS.search(rule) or REVIEW_PATTERNS.search(rule) or METHOD_EXCLUSION_RULE_RE.search(rule):
+                continue
+            toks = {
+                t
+                for t in BilingualIndexer.token_set(rule, bridge=False)
+                if t not in protected and not t.isdigit() and ((t.isascii() and len(t) >= 3) or (not t.isascii() and len(t) >= 2))
+            }
+            if len(toks) >= 2:
+                groups.append((f"rule_{idx}", frozenset(toks)))
+        return groups
+
+    def _matched_exclusions(self, body: str, title: str, sys_body_cov: float = 0.0) -> list[str]:
         low = f"{title} {body}".lower()
-        return [tag for tag, terms in self.exclusion_tokens if any(t in low for t in terms)]
+        hits = [tag for tag, terms in self.exclusion_tokens if any(t in low for t in terms)]
+        if not hits and self.dynamic_exclusion_groups and body and sys_body_cov < 0.25:
+            body_toks = BilingualIndexer.token_set(body, bridge=False)
+            for tag, terms in self.dynamic_exclusion_groups:
+                if len(body_toks & terms) >= 2:
+                    hits.append(tag)
+        return hits
+
+    def _detect_method_mismatch(self, body: str, kind: EvidenceKind) -> bool:
+        if not self.excludes_pure_simulation or not body or kind in {EvidenceKind.REVIEW, EvidenceKind.EDITORIAL}:
+            return False
+        return bool(METHOD_PURE_COMPUTE_BODY_RE.search(body)) and not bool(EXPERIMENTAL_VERIFY_RE.search(body))
 
     def _has_contrastive_exclusion(self, body: str, exc_hits: list[str]) -> bool:
         if not body:
@@ -563,6 +619,8 @@ class RubricRankingEngine:
                     reasons.append("属社论/评论类非实证文献")
                 if exc_hits:
                     reasons.append(f"命中排除体系({','.join(exc_hits)})")
+                if ReasonCode.EX_METH in codes:
+                    reasons.append("实验或研究设计不符合纳排方法学要求")
                 if out_of_window:
                     eff_y = self.effective_year(doc)
                     reasons.append(f"有效年份({eff_y})超出目标时间窗({self.spec.year_min}-{self.spec.year_max})")
@@ -605,6 +663,7 @@ class RubricRankingEngine:
 
     def _build_top_k_composition(self, ordered: list[ScreeningDecision]) -> dict[str, Any]:
         top_items = [d for d in ordered if d.in_top_k]
+        canonical_items = [d for d in ordered if d.tier != ActionTier.MERGED]
         counts = {
             "core": sum(1 for d in top_items if d.tier == ActionTier.CORE),
             "secondary": sum(1 for d in top_items if d.tier == ActionTier.SECONDARY),
@@ -613,13 +672,18 @@ class RubricRankingEngine:
         }
         core_ranks = [d.independent_rank for d in ordered if d.tier == ActionTier.CORE and d.independent_rank is not None]
         rev_ranks = [d.independent_rank for d in ordered if d.evidence_kind == EvidenceKind.REVIEW and d.independent_rank is not None]
-        review_above_core = bool(core_ranks and rev_ranks and min(rev_ranks) < max(core_ranks))
+        max_core_rank = max(core_ranks) if core_ranks else 0
+        reviews_above_core_count = sum(1 for rk in rev_ranks if max_core_rank and rk < max_core_rank)
+        pending_total = sum(1 for d in canonical_items if d.tier == ActionTier.PENDING)
         return {
             "cutoff_k": self.spec.cutoff_k,
             "actual_returned": len(top_items),
             "top_k_record_ids": [d.record_id for d in top_items],
             "tier_breakdown": counts,
-            "review_outranks_core": review_above_core,
+            "core_share_in_top_k": round(counts["core"] / float(max(len(top_items), 1)), 4) if top_items else 0.0,
+            "reviews_above_core_count": reviews_above_core_count,
+            "review_outranks_core": reviews_above_core_count > 0,
+            "pending_zone_ratio": round(pending_total / float(max(len(canonical_items), 1)), 4) if canonical_items else 0.0,
         }
 
     @staticmethod
@@ -682,8 +746,16 @@ class RubricRankingEngine:
             for d in pat_docs
             if d.patent is not None
         ]
+        if self.spec.year_min is not None and self.spec.year_max is not None:
+            win_label = f"{self.spec.year_min}-{self.spec.year_max}"
+        elif self.spec.year_min is not None:
+            win_label = f">={self.spec.year_min}"
+        elif self.spec.year_max is not None:
+            win_label = f"<={self.spec.year_max}"
+        else:
+            win_label = "unspecified"
         return {
-            "date_window": f"{self.spec.year_min}-{self.spec.year_max}" if (self.spec.year_min and self.spec.year_max) else "unspecified",
+            "date_window": win_label,
             "records_in_window": in_win,
             "records_outside_window": out_win,
             "records_year_missing": missing_yr,

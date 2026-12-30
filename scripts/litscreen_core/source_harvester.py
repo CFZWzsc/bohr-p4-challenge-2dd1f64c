@@ -1,6 +1,7 @@
 """Multi-format offline corpus harvester with zero RIS residue and guarded PDF fallback."""
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import json
@@ -11,6 +12,7 @@ from typing import Any, Iterator
 
 from .schema_types import (
     ARXIV_PATTERN,
+    IPC_CPC_EXTRACT_PATTERN,
     PMID_PATTERN,
     THRESHOLD_PATTERN,
     CandidateDoc,
@@ -21,6 +23,7 @@ from .schema_types import (
     canonicalize_ipc_code,
     canonicalize_patent_pub,
     extract_year,
+    parse_bool_flag,
     parse_year_window,
 )
 
@@ -40,10 +43,11 @@ RIS_RESIDUE_LINE_RE = re.compile(r"(?m)^[A-Z0-9]{2}\s{1,3}-\s*")
 RIS_INLINE_RESIDUE_RE = re.compile(r"\b(?:TY|ER|TI|T1|AB|N2|AU|A1|PY|Y1|DO|JO|JF)\s{1,2}-\s+")
 PREPRINT_HINTS = (
     "preprint", "arxiv", "biorxiv", "medrxiv", "chemrxiv",
-    "ssrn", "research square", "preprints.org", "techrxiv",
+    "ssrn", "research square", "preprints.org", "techrxiv", "ess open archive", "预印本",
 )
 SYNTH_DUP_HINTS = ("duplicate export", "synthetic_fixture", "duplicate bibtex", "exact doi duplicate")
 SKIP_FILENAMES = frozenset({"task.md", "readme.md", "license", "license.txt", "prompt.md"})
+AUX_TEXT_SKIP_TOKENS = ("readme", "rubric", "notes", "query", "queries", "opinion", "conflict", "protocol", "criteria")
 
 
 def scrub_ris_artifacts(text: str) -> str:
@@ -71,8 +75,8 @@ def extract_first_surname(authors: str) -> str:
 def split_claim_elements(claim_text: str) -> list[str]:
     if not claim_text:
         return []
-    parts = re.split(r"(?:;\s*|\(\s*[a-z0-9]\s*\)|\bcomprising\b|\bwherein\b)", claim_text, flags=re.IGNORECASE)
-    return [p.strip(" .:,;-") for p in parts if len(p.strip(" .:,;-")) >= 10]
+    parts = re.split(r"(?:;\s*|\(\s*[a-z0-9]\s*\)|\bcomprising\b|\bwherein\b|其特征在于)", claim_text, flags=re.IGNORECASE)
+    return [p.strip(" .:,;-，。；：") for p in parts if len(p.strip(" .:,;-，。；：")) >= 8]
 
 
 def pick_verbatim_excerpt(text: str, max_chars: int = 135) -> str:
@@ -121,7 +125,12 @@ class CorpusHarvester:
         case_obj: dict[str, Any] = {}
         task_text = ""
 
-        case_file = self.case_path if (self.case_path and self.case_path.is_file()) else (root_dir / "case.json")
+        if self.case_path and self.case_path.is_file():
+            case_file = self.case_path
+        elif (root_dir / "case.json").is_file():
+            case_file = root_dir / "case.json"
+        else:
+            case_file = root_dir / "input.json"
         if case_file.is_file():
             rel_case = self._rel(case_file, root_dir)
             try:
@@ -198,13 +207,21 @@ class CorpusHarvester:
             or case_obj.get("question")
             or case_obj.get("task_instruction")
             or case_obj.get("query")
+            or case_obj.get("task")
+            or case_obj.get("topic")
+            or case_obj.get("prompt")
             or ""
         ).strip()
         if not rq and task_text:
             lines = [ln.strip("#* >-") for ln in task_text.splitlines() if len(ln.strip()) >= 15]
             rq = lines[0] if lines else ""
 
-        raw_tf = case_obj.get("timeframe") or case_obj.get("date_window") or case_obj.get("year_range")
+        raw_tf = (
+            case_obj.get("timeframe")
+            or case_obj.get("date_window")
+            or case_obj.get("year_range")
+            or case_obj.get("year_window")
+        )
         ymin, ymax = self._parse_structured_timeframe(raw_tf, f"{rq} {task_text}")
         if isinstance(case_obj.get("year_min"), int):
             ymin = case_obj["year_min"]
@@ -221,13 +238,35 @@ class CorpusHarvester:
             cutoff_k = case_obj["top_k"]
 
         raw_contract = case_obj.get("output_contract")
-        contract: dict[str, Any] = raw_contract if isinstance(raw_contract, dict) else {}
+        if isinstance(raw_contract, dict):
+            contract: dict[str, Any] = dict(raw_contract)
+        elif isinstance(raw_contract, list):
+            contract = {str(k).strip(): "any" for k in raw_contract if str(k).strip()}
+        else:
+            contract = {}
         status_enum = self._extract_status_enum(contract)
         pref_report = self._extract_report_name(contract)
 
-        keywords = [str(k).strip() for k in (case_obj.get("keywords") or []) if str(k).strip()]
-        inc_rules = [str(x).strip() for x in (case_obj.get("inclusion_criteria") or case_obj.get("inclusion_rules") or []) if str(x).strip()]
-        exc_rules = [str(x).strip() for x in (case_obj.get("exclusion_criteria") or case_obj.get("exclusion_rules") or []) if str(x).strip()]
+        keywords: list[str] = []
+        for k_alias in ("keywords", "target_terms", "query_terms", "search_terms", "inclusion_terms"):
+            kval = case_obj.get(k_alias)
+            if isinstance(kval, list):
+                keywords.extend(str(k).strip() for k in kval if str(k).strip())
+        keywords = list(dict.fromkeys(keywords))
+
+        inc_rules: list[str] = []
+        for i_alias in ("inclusion_criteria", "inclusion_rules", "include_rules", "criteria"):
+            ival = case_obj.get(i_alias)
+            if isinstance(ival, list):
+                inc_rules.extend(str(x).strip() for x in ival if str(x).strip())
+        inc_rules = list(dict.fromkeys(inc_rules))
+
+        exc_rules: list[str] = []
+        for e_alias in ("exclusion_criteria", "exclusion_rules", "exclude_rules"):
+            eval_list = case_obj.get(e_alias)
+            if isinstance(eval_list, list):
+                exc_rules.extend(str(x).strip() for x in eval_list if str(x).strip())
+        exc_rules = list(dict.fromkeys(exc_rules))
 
         queries: list[dict[str, Any]] = []
         raw_q = case_obj.get("queries") or case_obj.get("search_queries") or []
@@ -298,9 +337,11 @@ class CorpusHarvester:
     def _extract_status_enum(contract: dict[str, Any]) -> list[str]:
         st = contract.get("status")
         if isinstance(st, dict) and isinstance(st.get("enum"), list):
-            return [str(v) for v in st["enum"] if str(v).strip()]
+            return [str(v).strip() for v in st["enum"] if str(v).strip()]
         if isinstance(st, list):
-            return [str(v) for v in st if str(v).strip()]
+            return [str(v).strip() for v in st if str(v).strip()]
+        if isinstance(st, str) and "|" in st:
+            return [v.strip() for v in st.split("|") if v.strip()]
         return ["answered", "partial", "insufficient_evidence", "missing_input"]
 
     @staticmethod
@@ -311,6 +352,9 @@ class CorpusHarvester:
                 return Path(spec["value"].strip()).name
             if isinstance(spec, str) and spec.strip().endswith(".md"):
                 return Path(spec.strip()).name
+        for spec in contract.values():
+            if isinstance(spec, dict) and spec.get("type") == "path" and isinstance(spec.get("value"), str) and spec["value"].strip().endswith(".md"):
+                return Path(spec["value"].strip()).name
         return "screening-ranking-report.md"
 
     def _dispatch_file(
@@ -349,7 +393,7 @@ class CorpusHarvester:
                     raw = fpath.read_text(encoding="utf-8-sig", errors="replace")
                     raw_texts[rel] = raw
                     delim = "\t" if ext == ".tsv" else ","
-                    candidates.extend(self._iter_csv_docs(raw, rel, delim))
+                    candidates.extend(self._iter_csv_docs(raw, rel, delim, conflicts))
                 case ".bib":
                     raw = fpath.read_text(encoding="utf-8", errors="replace")
                     raw_texts[rel] = raw
@@ -358,13 +402,15 @@ class CorpusHarvester:
                     raw = fpath.read_text(encoding="utf-8", errors="replace")
                     raw_texts[rel] = raw
                     candidates.extend(self._iter_ris_docs(raw, rel))
-                case ".txt" | ".md":
+                case ".txt" | ".md" | ".rst":
                     raw = fpath.read_text(encoding="utf-8", errors="replace")
                     raw_texts[rel] = raw
                     if re.search(r"(?m)^TY\s{1,2}-\s", raw):
                         candidates.extend(self._iter_ris_docs(raw, rel))
                     elif re.search(r"(?m)^@\w+\s*\{", raw):
                         candidates.extend(self._iter_bibtex_docs(raw, rel))
+                    elif any(tok in fpath.name.lower() for tok in AUX_TEXT_SKIP_TOKENS):
+                        return
                     else:
                         parsed = list(self._iter_markdown_docs(raw, rel))
                         candidates.extend(parsed)
@@ -392,8 +438,16 @@ class CorpusHarvester:
         if not isinstance(payload, dict):
             return
 
+        # Direct conflict object at root
+        if self._looks_like_conflict(payload) and not self._looks_like_candidate(payload):
+            self._register_conflict(payload, rel, conflicts)
+            return
+
         # Extract conflicts if present
-        for ckey in ("conflicting_opinions", "reviewer_opinions", "reviewer_conflicts", "disagreements", "conflicts"):
+        for ckey in (
+            "conflicting_opinions", "reviewer_opinions", "reviewer_conflicts", "disagreements",
+            "conflicts", "reviewer_disagreements", "opinion_fixtures", "adjudication_fixtures",
+        ):
             cval = payload.get(ckey)
             if isinstance(cval, list):
                 for item in cval:
@@ -401,7 +455,7 @@ class CorpusHarvester:
                         self._register_conflict(item, rel, conflicts)
 
         # Extract queries if present in non-case files
-        if rel != "case.json":
+        if Path(rel).name.lower() not in {"case.json", "input.json"}:
             for qkey in ("queries", "search_queries", "query_log"):
                 qval = payload.get(qkey)
                 if isinstance(qval, list):
@@ -411,25 +465,33 @@ class CorpusHarvester:
 
         # Extract candidate lists
         found_list = False
-        for dkey in ("candidates", "records", "papers", "articles", "documents", "items", "patents", "entries"):
+        for dkey in (
+            "candidates", "records", "papers", "articles", "documents", "items",
+            "patents", "entries", "exports", "hits", "results", "duplicate_exports",
+        ):
             dval = payload.get(dkey)
             if isinstance(dval, list):
                 found_list = True
                 for idx, item in enumerate(dval, start=1):
-                    if isinstance(item, dict):
+                    if isinstance(item, dict) and self._looks_like_candidate(item):
                         candidates.append(self._doc_from_mapping(item, rel, f"{dkey}[{idx}]"))
-        if not found_list and rel != "case.json" and self._looks_like_candidate(payload):
+        if not found_list and Path(rel).name.lower() not in {"case.json", "input.json"} and self._looks_like_candidate(payload):
             candidates.append(self._doc_from_mapping(payload, rel, "root"))
 
     @staticmethod
     def _looks_like_conflict(obj: dict[str, Any]) -> bool:
-        keys = set(obj.keys())
-        return bool(keys & {"opinions", "opinion_a", "opinion_b", "reviewer_a", "reviewer_b", "screener_a", "conflict_reason"})
+        keys = {str(k).lower() for k in obj.keys()}
+        return bool(keys & {
+            "opinions", "reviewer_opinions", "opinion_a", "opinion_b",
+            "reviewer_a", "reviewer_b", "screener_a", "screener_b", "conflict_reason", "disagreement",
+        })
 
     @staticmethod
     def _looks_like_candidate(obj: dict[str, Any]) -> bool:
-        keys = set(obj.keys())
-        return bool(keys & {"title", "paper_title", "abstract", "doi", "publication_number", "independent_claim"})
+        keys = {str(k).lower() for k in obj.keys()}
+        if (keys & {"opinions", "reviewer_opinions", "reviewer_a", "screener_a"}) and not (keys & {"title", "article_title", "paper_title"}):
+            return False
+        return bool(keys & {"title", "article_title", "paper_title", "abstract", "doi", "publication_number", "patent_number", "independent_claim"})
 
     @staticmethod
     def _format_opinion_value(label: str, val: Any) -> str:
@@ -447,31 +509,59 @@ class CorpusHarvester:
 
     @classmethod
     def _register_conflict(cls, item: dict[str, Any], rel: str, conflicts: dict[str, ConflictEntry]) -> None:
-        rid = str(item.get("record_id") or item.get("paper_id") or item.get("id") or "").strip()
+        rid = str(
+            item.get("record_id")
+            or item.get("paper_id")
+            or item.get("doc_id")
+            or item.get("candidate_id")
+            or item.get("id")
+            or ""
+        ).strip()
         if not rid:
             return
         ops: list[str] = []
-        raw_ops = item.get("opinions")
-        if isinstance(raw_ops, list):
-            for o in raw_ops:
-                formatted = cls._format_opinion_value("", o)
-                if formatted:
-                    ops.append(formatted)
-        elif isinstance(raw_ops, dict):
-            for ok, ov in raw_ops.items():
-                formatted = cls._format_opinion_value(str(ok), ov)
-                if formatted:
-                    ops.append(formatted)
+        for op_key in ("opinions", "reviewer_opinions"):
+            raw_ops = item.get(op_key)
+            if isinstance(raw_ops, list):
+                for o in raw_ops:
+                    formatted = cls._format_opinion_value("", o)
+                    if formatted:
+                        ops.append(formatted)
+            elif isinstance(raw_ops, dict):
+                for ok, ov in raw_ops.items():
+                    formatted = cls._format_opinion_value(str(ok), ov)
+                    if formatted:
+                        ops.append(formatted)
         for alt_k in ("opinion_a", "opinion_b", "reviewer_a", "reviewer_b", "screener_a", "screener_b", "label_a", "label_b"):
             if (val := item.get(alt_k)) is not None and str(val).strip():
                 ops.append(cls._format_opinion_value(alt_k, val))
-        reason = str(item.get("conflict_reason") or item.get("reason") or item.get("disagreement") or "").strip()
+        reason = str(item.get("conflict_reason") or item.get("reason") or item.get("disagreement") or item.get("note") or "").strip()
         if rid in conflicts:
             conflicts[rid].opinions.extend(o for o in ops if o not in conflicts[rid].opinions)
             if reason and reason not in conflicts[rid].conflict_reason:
                 conflicts[rid].conflict_reason = f"{conflicts[rid].conflict_reason}; {reason}".strip("; ")
         else:
             conflicts[rid] = ConflictEntry(record_id=rid, opinions=ops, conflict_reason=reason, source_file=rel)
+
+    @staticmethod
+    def _format_authors_field(val: Any) -> str:
+        if val is None:
+            return ""
+        if isinstance(val, list):
+            parts: list[str] = []
+            for entry in val[:8]:
+                if isinstance(entry, dict):
+                    fam = str(entry.get("family") or entry.get("last") or entry.get("surname") or "").strip()
+                    giv = str(entry.get("given") or entry.get("first") or "").strip()
+                    full = str(entry.get("name") or entry.get("literal") or "").strip()
+                    if fam and giv:
+                        parts.append(f"{fam}, {giv}")
+                    elif fam or full:
+                        parts.append(fam or full)
+                elif str(entry).strip():
+                    parts.append(str(entry).strip())
+            return "; ".join(parts)
+        return str(val).strip()
 
     def _doc_from_mapping(self, row: dict[str, Any], rel: str, locator: str) -> CandidateDoc:
         lower_map = {str(k).strip().lower(): v for k, v in row.items()}
@@ -489,12 +579,16 @@ class CorpusHarvester:
                     return str(val).strip()
             return ""
 
-        rid = grab("record_id", "paper_id", "doc_id", "id", "uid", "key") or self._next_id()
-        title = scrub_ris_artifacts(grab("title", "paper_title", "ti", "t1", "headline"))
-        authors = scrub_ris_artifacts(grab("authors", "author", "creators", "au"))
-        abstract = scrub_ris_artifacts(grab("abstract", "summary", "ab", "description", "snippet"))
+        rid = grab("record_id", "paper_id", "doc_id", "candidate_id", "id", "uid", "key") or self._next_id()
+        raw_title_val = lower_map.get("title") or lower_map.get("article_title") or lower_map.get("paper_title") or lower_map.get("ti") or lower_map.get("t1") or lower_map.get("headline")
+        if isinstance(raw_title_val, list):
+            raw_title_val = raw_title_val[0] if raw_title_val else ""
+        title = scrub_ris_artifacts(str(raw_title_val or "").strip())
+        raw_auth_val = lower_map.get("authors") or lower_map.get("author") or lower_map.get("first_author") or lower_map.get("creators") or lower_map.get("au")
+        authors = scrub_ris_artifacts(self._format_authors_field(raw_auth_val))
+        abstract = scrub_ris_artifacts(grab("abstract", "summary", "excerpt", "ab", "description", "snippet", "text"))
         venue = scrub_ris_artifacts(grab("venue", "journal", "source_title", "booktitle", "publication", "jo", "jf"))
-        source_db = grab("database", "source_db", "db", "provider") or Path(rel).stem
+        source_db = grab("database", "source_db", "source", "db", "provider") or Path(rel).stem
         study_type = grab("study_type", "doc_type", "publication_type", "type", "article_type")
         note = grab("note", "notes", "fixture_note", "comment")
         doi = canonicalize_doi(grab("doi", "do", "di"))
@@ -509,20 +603,38 @@ class CorpusHarvester:
         pmid = pm.group(1) if (pm := PMID_PATTERN.search(pmid_raw)) is not None else ""
         pmcid = grab("pmcid", "pmc_id")
 
-        preprint_flag = bool(lower_map.get("is_preprint")) or any(
+        preprint_flag = parse_bool_flag(lower_map.get("is_preprint")) or any(
             h in f"{study_type} {venue} {source_db} {doi} {note}".lower() for h in PREPRINT_HINTS
         )
-        synth_dup = bool(lower_map.get("is_duplicate")) or any(h in f"{note} {abstract}".lower() for h in SYNTH_DUP_HINTS)
+        synth_dup = (
+            parse_bool_flag(lower_map.get("is_duplicate"))
+            or parse_bool_flag(lower_map.get("is_synthetic_fixture"))
+            or parse_bool_flag(lower_map.get("synthetic_fixture"))
+            or any(h in f"{note} {abstract}".lower() for h in SYNTH_DUP_HINTS)
+        )
         exp_dup = grab("duplicate_of", "preprint_of", "published_version_id", "same_study_as", "canonical_id")
 
         patent_obj: PatentProfile | None = None
-        if pub_num or grab("family_id", "docdb_family", "priority_number", "ipc_cpc", "ipc", "cpc", "independent_claim", "claim_1"):
-            raw_codes = [c.strip() for c in re.split(r"[;,\n]+", grab("ipc_cpc", "ipc", "cpc", "classifications")) if c.strip()]
+        explicit_ipc_str = grab("ipc_cpc", "ipc", "cpc", "classifications", "classification")
+        has_patent_cue = bool(
+            pub_num
+            or explicit_ipc_str
+            or grab("family_id", "docdb_family", "priority_number", "independent_claim", "claim_1")
+            or "patent" in f"{study_type} {source_db}".lower()
+            or "专利" in f"{study_type} {source_db}"
+        )
+        if has_patent_cue:
+            raw_codes = [c.strip() for c in re.split(r"[;,\n|]+", explicit_ipc_str) if c.strip()]
             valid_codes: list[str] = []
             invalid_codes: list[str] = []
             for code in raw_codes:
                 norm_c, is_ok = canonicalize_ipc_code(code)
                 (valid_codes if is_ok else invalid_codes).append(norm_c)
+            if not valid_codes:
+                for found in IPC_CPC_EXTRACT_PATTERN.findall(f"{title} {abstract}".upper()):
+                    norm_c, is_ok = canonicalize_ipc_code(found)
+                    if is_ok and norm_c not in valid_codes:
+                        valid_codes.append(norm_c)
             claim_txt = scrub_ris_artifacts(grab("independent_claim", "claim_1", "claims", "claim_text"))
             patent_obj = PatentProfile(
                 pub_number=pub_num,
@@ -569,15 +681,26 @@ class CorpusHarvester:
             source_db=source_db,
             raw_excerpt=pick_verbatim_excerpt(excerpt_src),
             patent=patent_obj,
-            gold_label=grab("gold_label", "expected_label", "reference_label"),
+            gold_label=grab("gold_label", "gold_relevance", "gold_tier", "expected_tier", "expected_label", "reference_label"),
             metadata_gaps=gaps,
         )
 
-    def _iter_csv_docs(self, raw_text: str, rel: str, delimiter: str) -> Iterator[CandidateDoc]:
+    def _iter_csv_docs(
+        self,
+        raw_text: str,
+        rel: str,
+        delimiter: str,
+        conflicts: dict[str, ConflictEntry],
+    ) -> Iterator[CandidateDoc]:
         reader = csv.DictReader(io.StringIO(raw_text), delimiter=delimiter)
         for row_num, row in enumerate(reader, start=2):
-            if any(str(v or "").strip() for v in row.values()):
-                yield self._doc_from_mapping(row, rel, f"row:{row_num}")
+            if not any(str(v or "").strip() for v in row.values()):
+                continue
+            low = {str(k or "").strip().lower(): str(v or "").strip() for k, v in row.items()}
+            if any(low.get(k) for k in ("reviewer_a", "reviewer_b", "screener_a", "screener_b")) and not low.get("title"):
+                self._register_conflict(low, rel, conflicts)
+                continue
+            yield self._doc_from_mapping(row, rel, f"row:{row_num}")
 
     def _iter_ris_docs(self, raw_text: str, rel: str) -> Iterator[CandidateDoc]:
         bucket: dict[str, list[str]] = {}
@@ -780,15 +903,22 @@ class CorpusHarvester:
     def _read_pdf_text(fpath: Path) -> tuple[str, str]:
         if _pymupdf is not None:
             try:
-                with _pymupdf.open(str(fpath)) as pdf_doc:
-                    pages = [pg.get_text("text") for pg in pdf_doc]
+                with contextlib.redirect_stderr(io.StringIO()):
+                    try:
+                        _pymupdf.TOOLS.mupdf_display_errors(False)
+                        _pymupdf.TOOLS.mupdf_display_warnings(False)
+                    except Exception:
+                        pass
+                    with _pymupdf.open(str(fpath)) as pdf_doc:
+                        pages = [pg.get_text("text") for pg in pdf_doc]
                 return "\n".join(pages).strip(), ""
             except Exception as exc:
                 return "", f"pymupdf_error: {exc}"
         if _pypdf is not None:
             try:
-                reader = _pypdf.PdfReader(str(fpath))
-                pages = [(pg.extract_text() or "") for pg in reader.pages]
+                with contextlib.redirect_stderr(io.StringIO()):
+                    reader = _pypdf.PdfReader(str(fpath))
+                    pages = [(pg.extract_text() or "") for pg in reader.pages]
                 return "\n".join(pages).strip(), ""
             except Exception as exc:
                 return "", f"pypdf_error: {exc}"
@@ -796,8 +926,10 @@ class CorpusHarvester:
         try:
             raw = fpath.read_bytes()
             chunks = re.findall(rb"\(([ -~]{8,240})\)", raw)
-            text = " ".join(c.decode("latin-1", errors="ignore") for c in chunks[:400])
-            return text.strip(), ""
+            text = " ".join(c.decode("latin-1", errors="ignore") for c in chunks[:400]).strip()
+            if text.startswith("%PDF-"):
+                return "", ""
+            return text, ""
         except Exception as exc:
             return "", f"pdf_stdlib_fallback_error: {exc}"
 
@@ -819,5 +951,5 @@ class CorpusHarvester:
     @staticmethod
     def _collect_gold_labels(candidates: list[CandidateDoc], spec: CaseSpec) -> None:
         for doc in candidates:
-            if doc.gold_label.lower() in {"relevant", "include", "core", "directly_relevant", "1", "true"}:
+            if doc.gold_label.lower() in {"relevant", "include", "core", "directly_relevant", "retain_core_evidence", "1", "true"}:
                 spec.gold_relevant_ids.add(doc.record_id)

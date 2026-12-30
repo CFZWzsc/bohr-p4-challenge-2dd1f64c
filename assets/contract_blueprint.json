@@ -1,7 +1,8 @@
 {
-  "blueprint_version": "scholar-sieve-contract-v2",
+  "blueprint_version": "scholar-sieve-contract-v2.1",
   "target_max_bytes": 20500,
   "hard_max_bytes": 22528,
+  "byte0_key_priority": ["case_id", "status", "<output_contract_keys_in_order>"],
   "contract_family_a_keys": [
     "case_id",
     "status",

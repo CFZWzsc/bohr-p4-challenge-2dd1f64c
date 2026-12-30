@@ -23,7 +23,7 @@ from .schema_types import (
     CaseSpec,
     ReasonCode,
 )
-from .source_harvester import CorpusHarvester, HarvestBundle, scrub_ris_artifacts
+from .source_harvester import CorpusHarvester, HarvestBundle, pick_verbatim_excerpt, scrub_ris_artifacts
 
 RESULT_TARGET_BYTES: int = 20_500
 RESULT_HARD_LIMIT_BYTES: int = 22_528
@@ -483,15 +483,30 @@ class ContractDeliveryGate:
             else:
                 blocking.append(f"INVALID_OR_PREMATURE_PARTIAL_STATUS:{cur_status}")
 
-        # Verify report file exists when referenced in contract
-        for rkey in ("report_file", "report", "report_path"):
+        # Verify report file & any path-typed contract deliverable exist when referenced
+        path_keys: list[str] = ["report_file", "report", "report_path"]
+        for ck, cspec in (self.spec.output_contract or {}).items():
+            if isinstance(cspec, dict) and cspec.get("type") == "path" and ck not in path_keys:
+                path_keys.append(ck)
+                if autofix and not merged.get(ck) and cspec.get("value"):
+                    merged[ck] = str(cspec["value"])
+                    autofixes.append(f"filled_path_key:{ck}")
+        for rkey in path_keys:
             if rkey in merged and isinstance(merged[rkey], str) and merged[rkey].strip():
-                if report_path is not None and not report_path.is_file():
-                    if autofix:
-                        atomic_write_text(report_path, self.render_report_markdown(merged))
-                        autofixes.append(f"generated_missing_report:{report_path.name}")
-                    else:
-                        warnings.append(f"REFERENCED_REPORT_MISSING:{merged[rkey]}")
+                if report_path is not None:
+                    target_path = report_path.parent / Path(merged[rkey]).name
+                    if not target_path.is_file():
+                        if autofix and target_path.suffix.lower() == ".md":
+                            atomic_write_text(target_path, self.render_report_markdown(merged))
+                            autofixes.append(f"generated_missing_report:{target_path.name}")
+                        elif not autofix:
+                            warnings.append(f"REFERENCED_PATH_MISSING:{merged[rkey]}")
+                    elif not autofix and self.bundle.candidates and target_path.suffix.lower() == ".md":
+                        if len(target_path.read_text(encoding="utf-8", errors="replace").strip()) < 450:
+                            warnings.append(f"THIN_REPORT_MD:{target_path.name}")
+
+        # Hoist case_id, status, and all output_contract keys to Byte 0 of result.json
+        merged = self._order_keys_byte0(merged)
 
         # 4-Stage Quote-Safe Compaction guaranteed <= 20,500 B (hard cap 22,528 B)
         serialized = self.compact_result_json(merged, self.spec.cutoff_k, autofixes)
@@ -518,16 +533,46 @@ class ContractDeliveryGate:
         )
         return merged, outcome
 
+    def _order_keys_byte0(self, payload: dict[str, Any]) -> dict[str, Any]:
+        ordered: dict[str, Any] = {}
+        priority_keys: list[str] = ["case_id", "status", *list((self.spec.output_contract or {}).keys())]
+        for key in priority_keys:
+            if key in payload and key not in ordered:
+                ordered[key] = payload[key]
+        for key, val in payload.items():
+            if key not in ordered:
+                ordered[key] = val
+        return ordered
+
+    @classmethod
+    def _search_nested_key(cls, node: Any, target_key: str, max_depth: int = 3) -> Any:
+        if max_depth <= 0 or not isinstance(node, dict):
+            return None
+        for val in node.values():
+            if isinstance(val, dict):
+                if target_key in val and val[target_key] is not None:
+                    return val[target_key]
+                deeper = cls._search_nested_key(val, target_key, max_depth - 1)
+                if deeper is not None:
+                    return deeper
+        return None
+
     def _hoist_nested_contract_keys(self, target: dict[str, Any], autofixes: list[str]) -> None:
-        required_keys = set(self.spec.output_contract.keys())
+        required_keys = list((self.spec.output_contract or {}).keys())
         for container in HOIST_CONTAINERS:
             sub = target.get(container)
             if not isinstance(sub, dict):
                 continue
-            for req in list(required_keys):
-                if req not in target and req in sub:
+            for req in required_keys:
+                if req not in target and req in sub and sub[req] is not None:
                     target[req] = sub[req]
                     autofixes.append(f"hoisted_root_key:{container}.{req}")
+        for req in required_keys:
+            if req not in target:
+                found = self._search_nested_key(target, req, max_depth=3)
+                if found is not None:
+                    target[req] = found
+                    autofixes.append(f"hoisted_nested_key:{req}")
 
     def _reconcile_with_baseline(
         self,
@@ -878,7 +923,7 @@ class ContractDeliveryGate:
                 if rid and rid in anchored_ids and arr_key == "ranked_candidates":
                     row.pop("abstract_evidence", None)
                 elif tier_val in noncore_tiers and isinstance(row.get("abstract_evidence"), str) and len(row["abstract_evidence"]) > 90:
-                    row["abstract_evidence"] = cls._safe_truncate_prose(row["abstract_evidence"], 90)
+                    row["abstract_evidence"] = pick_verbatim_excerpt(row["abstract_evidence"], 90)
                 if tier_val == ActionTier.MERGED.value and isinstance(row.get("title"), str) and len(row["title"]) > 72:
                     row["title"] = cls._safe_truncate_prose(row["title"], 72)
 
@@ -1607,5 +1652,111 @@ def run_builtin_selftest() -> dict[str, Any]:
         miss_r = RubricRankingEngine(miss_b.spec, miss_b.candidates, miss_b.conflicts).evaluate_all()
         miss_res = ContractDeliveryGate(miss_b, miss_r).synthesize_result()
         checks["missing_input_graceful"] = miss_res["status"] == "missing_input"
+
+        # Check #16: Byte-0 key order, depth-3 nested hoist, input.json + list contract + pipe enum + CSV bool("false") safety + zero ellipsis on verbatim quotes
+        w2_dir = root / "w2_alias"
+        w2_out = root / "w2_out"
+        w2_dir.mkdir(parents=True, exist_ok=True)
+        (w2_dir / "input.json").write_text(
+            json.dumps({
+                "case_id": "selftest-wave2-aliases",
+                "task": "Membrane gas separation of CO2/N2 with mixed-matrix polymer membranes",
+                "year_window": "2021-2025",
+                "target_terms": ["membrane", "CO2", "N2", "mixed-matrix", "permeance", "selectivity"],
+                "include_rules": ["Experimental gas permeation measurements in mixed-matrix membranes"],
+                "exclude_rules": ["Purely computational DFT-only simulation studies without experimental validation", "Preclinical mouse rat murine animal models"],
+                "output_contract": ["case_id", "status", "ranked_candidates", "evidence_anchors", "human_review_queue", "sources"],
+            }, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        (w2_dir / "records.csv").write_text(
+            "candidate_id,article_title,first_author,pub_year,doi,is_preprint,excerpt\n"
+            "MM-01,ZIF-8 mixed-matrix membrane achieving 850 GPU CO2 permeance and CO2/N2 selectivity of 42,Zhang W,2024,10.5555/mm.2024.01,false,\"Measured across n=14 mixed-matrix membrane modules showing 850 GPU CO2 permeance and CO2/N2 selectivity of 42 over 500 h continuous separation.\"\n"
+            "MM-02,DFT molecular simulation of CO2 diffusion in hypothetical MOF cages,Li Q,2024,10.5555/mm.2024.02,false,\"Purely computational DFT calculations only without experimental validation of gas permeation.\"\n"
+            "MM-03,Preclinical murine toxicity of polymer nanoparticles in mouse models,Wang R,2024,10.5555/mm.2024.03,false,\"In-vivo mouse and rat preclinical murine animal models assessing nanoparticle clearance.\"\n",
+            encoding="utf-8",
+        )
+        (w2_dir / "conflicts.csv").write_text(
+            "candidate_id,reviewer_a,reviewer_b,conflict_reason\n"
+            "MM-01,retain_core,borderline_humidity,Disagreement on humid-feed testing requirement\n",
+            encoding="utf-8",
+        )
+        (w2_dir / "csl_and_pat.json").write_text(
+            json.dumps({
+                "exports": [
+                    {
+                        "candidate_id": "MM-04",
+                        "article_title": "Hollow-fiber mixed-matrix membrane for post-combustion CO2/N2 capture",
+                        "authors": [{"family": "Chen", "given": "H."}, {"family": "Liu", "given": "M."}],
+                        "year": 2023,
+                        "doi": "10.5555/mm.2023.04",
+                        "study_type": "original_empirical",
+                        "text": "Fabricated n=12 hollow-fiber mixed-matrix membranes achieving 720 GPU CO2 permeance and CO2/N2 selectivity of 38 under 600 h stability testing (p=0.004).",
+                    },
+                    {
+                        "candidate_id": "PAT-A-WO",
+                        "publication_number": "WO2024110001A1",
+                        "family_id": "DOCDB-MM-99",
+                        "priority_number": "CN202310778899",
+                        "priority_date": "2023-06-01",
+                        "year": 2024,
+                        "classification": "B01D53/22",
+                        "assignee": "MemTech Co.",
+                        "title": "Mixed-matrix CO2/N2 separation membrane PCT",
+                        "independent_claim": "权利要求1：一种混合基质气体分离膜，其特征在于包含聚酰亚胺基体与MOF纳米填料。",
+                        "abstract": "Mixed-matrix membrane CO2/N2 gas separation achieving 790 GPU permeance and selectivity of 40.",
+                    },
+                    {
+                        "candidate_id": "PAT-B-CN",
+                        "publication_number": "CN118770001A",
+                        "family_id": "DOCDB-MM-99",
+                        "priority_number": "CN202310778899",
+                        "priority_date": "2023-06-01",
+                        "year": 2024,
+                        "classification": "B01D53/22",
+                        "assignee": "MemTech Co.",
+                        "title": "Mixed-matrix CO2/N2 separation membrane CN",
+                        "independent_claim": "权利要求1：一种混合基质气体分离膜，其特征在于包含聚酰亚胺基体与MOF纳米填料。",
+                        "abstract": "Mixed-matrix membrane CO2/N2 gas separation achieving 790 GPU permeance and selectivity of 40.",
+                    },
+                ]
+            }, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        (w2_dir / "criteria_notes.md").write_text("# Screening rubric notes\nAuxiliary file that must not be ingested as a paper.\n", encoding="utf-8")
+        w2_b = CorpusHarvester(input_dir=w2_dir).harvest()
+        w2_r = RubricRankingEngine(w2_b.spec, w2_b.candidates, w2_b.conflicts).evaluate_all()
+        w2_g = ContractDeliveryGate(w2_b, w2_r)
+        w2_agent = {
+            "extra_debug_first": "should_move_after_contract_keys",
+            "case_id": "selftest-wave2-aliases",
+            "status": "answered",
+            "deep_wrap": {"inner": {"evidence_anchors": w2_g.synthesize_result()["evidence_anchors"]}},
+            "ranked_candidates": w2_g.synthesize_result()["ranked_candidates"],
+        }
+        w2_final, w2_out_res = w2_g.adopt_and_audit(w2_agent, w2_out / "screening-ranking-report.md", autofix=True)
+        w2_dec = w2_r.decision_by_id
+        w2_keys = list(w2_final.keys())
+        quote_has_ellipsis = any(
+            ("..." in str(a.get("quote", "")) or "…" in str(a.get("quote", "")))
+            for a in (w2_final.get("evidence_anchors") or [])
+        )
+        checks["wave2_aliases_byte0_depth3_bool_and_dynamic_exclusions"] = (
+            w2_out_res.ok
+            and w2_r.conservation["n_raw"] == 6
+            and not w2_b.candidates[0].is_preprint
+            and w2_dec["MM-01"].tier == ActionTier.PENDING
+            and ReasonCode.REV_CONFLICT in w2_dec["MM-01"].codes
+            and w2_dec["MM-02"].tier == ActionTier.EXCLUDED
+            and ReasonCode.EX_METH in w2_dec["MM-02"].codes
+            and w2_dec["MM-03"].tier == ActionTier.EXCLUDED
+            and ReasonCode.EX_SYS in w2_dec["MM-03"].codes
+            and w2_dec["MM-04"].tier == ActionTier.CORE
+            and w2_dec["PAT-A-WO"].duplicate_of == "PAT-B-CN"
+            and w2_keys[:2] == ["case_id", "status"]
+            and w2_keys.index("evidence_anchors") < w2_keys.index("extra_debug_first")
+            and "hoisted_nested_key:evidence_anchors" in w2_out_res.autofix_actions
+            and not quote_has_ellipsis
+        )
 
     return {"ok": all(checks.values()), "checks_passed": sum(checks.values()), "checks_total": len(checks), "checks": checks}

@@ -58,8 +58,13 @@ def execute_pipeline(args: argparse.Namespace) -> int:
     work_dir = Path(args.work).resolve() if args.work else None
 
     if args.output:
-        result_path = Path(args.output).resolve()
-        out_dir = result_path.parent
+        cand_out = Path(args.output).resolve()
+        if mode in ("analyze", "audit") and cand_out.suffix.lower() != ".json":
+            out_dir = cand_out
+            result_path = out_dir / "result.json"
+        else:
+            result_path = cand_out
+            out_dir = result_path.parent
     else:
         out_dir = Path(args.out or ".").resolve()
         result_path = out_dir / "result.json"
@@ -73,8 +78,17 @@ def execute_pipeline(args: argparse.Namespace) -> int:
             draft = gate.synthesize_result()
             if work_dir is not None:
                 gate.write_work_briefs(work_dir)
-            # Write companions only (anti-shortcut: Harbor agent authors/enriches result.json via write_file before audit --autofix)
-            gate.export_companions_atomically(out_dir=out_dir, status=str(draft.get("status") or ""))
+            # On missing/empty snapshots emit degraded result.json immediately; on normal corpus emit companions only
+            # (anti-shortcut: Harbor agent authors/enriches result.json via write_file before audit --autofix).
+            if bundle.spec.input_missing or ranking.conservation["n_raw"] == 0:
+                gate.export_unified_outputs(
+                    out_dir=out_dir,
+                    result_path=result_path,
+                    final_result=draft,
+                    write_report_if_missing=True,
+                )
+            else:
+                gate.export_companions_atomically(out_dir=out_dir, status=str(draft.get("status") or ""))
             c = ranking.conservation
             emit_compact_stdout({
                 "ok": True,
@@ -113,7 +127,7 @@ def execute_pipeline(args: argparse.Namespace) -> int:
                 "autofix_actions": outcome.autofix_actions[:8],
                 "metrics": outcome.metrics,
             })
-            return 0
+            return 0 if outcome.ok else 1
 
         case _:
             if work_dir is not None:
@@ -156,7 +170,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", dest="output", default=None, help="Path to output result.json")
     parser.add_argument("--agent-json", dest="agent_json", default=None, help="Agent-authored JSON to adopt and verify")
     parser.add_argument("--autofix", action="store_true", help="Apply non-destructive hoisting, quote snapping, and compaction")
-    parser.add_argument("--selftest", action="store_true", help="Run built-in 13-check offline verification suite")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in 16-check offline verification suite")
     return parser
 
 
